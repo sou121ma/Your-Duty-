@@ -1,0 +1,6 @@
+{
+  "name": "Your Duty List",
+  "description": "Offline monthly duty tracker for working days, travel expenses, document work, advances, pending dues, and A4 PDF reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

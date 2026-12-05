@@ -1,0 +1,47 @@
+<resources>
+    <string name="app_name">Your Duty List</string>
+    <string name="footer_credit">Created by Soumajit Maity</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_records">Monthly Records</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Onboarding -->
+    <string name="welcome_title">Welcome to Your Duty List</string>
+    <string name="welcome_subtitle">Track your monthly working days, daily travel expenses, document work, advances, and pending dues — completely offline.</string>
+    <string name="label_full_name">Full Name</string>
+    <string name="label_mobile_number">Mobile Number</string>
+    <string name="label_daily_wages">Daily Wages (₹)</string>
+    <string name="action_continue">Continue</string>
+    <string name="error_name_required">Please enter your full name.</string>
+    <string name="error_mobile_invalid">Please enter a valid 10-digit mobile number.</string>
+
+    <!-- Dashboard -->
+    <string name="section_my_monthly_records">My Monthly Duty Records</string>
+    <string name="action_add_new_month">+ Add New Month</string>
+    <string name="card_current_month">Current Month</string>
+    <string name="card_working_days">Total Working Days</string>
+    <string name="card_daily_wages">Current Daily Wages</string>
+    <string name="card_total_earnings">Total Working Earnings</string>
+    <string name="card_total_expenses">Total Expenses</string>
+    <string name="card_pending_dues">Outstanding Dues</string>
+
+    <!-- Monthly Duty List -->
+    <string name="action_add_worked_day">+ Add Worked Day</string>
+    <string name="action_export_pdf">Export PDF</string>
+    <string name="action_save_duty">Save Duty</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="section_document_work">Aadhar / PAN / Voter Work</string>
+    <string name="section_financial_summary">Monthly Financial Summary</string>
+    <string name="pdf_report_title">MONTHLY DUTY REPORT</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_profile">User Profile</string>
+    <string name="settings_rates">Rates &amp; Currency</string>
+    <string name="settings_pdf">PDF Export Settings</string>
+    <string name="settings_backup">Data Backup &amp; Restore</string>
+    <string name="settings_about">Application Information</string>
+</resources>
