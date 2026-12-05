@@ -239,6 +239,7 @@ fun YourDutyListApp(
                     onOpenMonth = { monthId ->
                         navController.navigate("month_detail/$monthId")
                     },
+                    onDeleteMonth = { month -> viewModel.deleteMonth(month) },
                     contentPadding = innerPadding
                 )
             }
@@ -266,6 +267,7 @@ fun YourDutyListApp(
                         savePdfLauncher.launch(file.name)
                     },
                     onSharePdf = { file, label -> PdfIntentHelper.sharePdf(context, file, label) },
+                    onDeletePdf = { file -> viewModel.deletePdfReport(file) },
                     contentPadding = innerPadding
                 )
             }
@@ -302,8 +304,8 @@ fun YourDutyListApp(
                     uiState = uiState,
                     isGeneratingPdf = isGeneratingPdf,
                     onNavigateBack = { navController.popBackStack() },
-                    onSaveWorkedDay = { duty -> viewModel.saveWorkedDay(duty) },
-                    onClearWorkedDay = { mId, day -> viewModel.clearWorkedDay(mId, day) },
+                    onSaveWorkEntry = { duty -> viewModel.saveWorkEntry(duty) },
+                    onDeleteWorkEntry = { mId, dutyId -> viewModel.deleteWorkEntry(mId, dutyId) },
                     onUpdateAdvance = { mId, adv -> viewModel.updateAdvance(mId, adv) },
                     onUpdateOpeningPreviousDue = { mId, due -> viewModel.updateOpeningPreviousDue(mId, due) },
                     onSaveDocumentWork = { work -> viewModel.saveDocumentWork(work) },

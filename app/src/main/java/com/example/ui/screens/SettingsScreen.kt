@@ -369,18 +369,6 @@ fun SettingsScreen(
                 icon = Icons.Default.PictureAsPdf
             ) {
                 SettingsToggleRow(
-                    title = "Include Unworked Dates in PDF",
-                    subtitle = "Show all 28–31 dates of the month in the A4 table",
-                    checked = settings.pdfIncludeUnworkedDays,
-                    onCheckedChange = { checked ->
-                        onUpdateSettings(
-                            settings.copy(pdfIncludeUnworkedDays = checked),
-                            "PDF preference updated."
-                        )
-                    }
-                )
-                HorizontalDivider(color = SoftBorderBlue.copy(alpha = 0.6f))
-                SettingsToggleRow(
                     title = "Include From / Remarks Column",
                     subtitle = "Display daily route & remarks column in PDF reports",
                     checked = settings.pdfIncludeRemarks,

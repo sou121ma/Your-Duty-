@@ -17,14 +17,14 @@ import androidx.room.PrimaryKey
     ],
     indices = [
         Index(value = ["monthId"]),
-        Index(value = ["monthId", "dayOfMonth"], unique = true)
+        Index(value = ["monthId", "dayOfMonth"])
     ]
 )
 data class DailyDutyEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val monthId: Long,
     val dayOfMonth: Int, // 1..31
-    val isWorked: Boolean = false,
+    val isWorked: Boolean = true,
     val place: String = "",
     val autoTotoExpense: Double = 0.0,
     val metroExpense: Double = 0.0,
@@ -33,7 +33,8 @@ data class DailyDutyEntity(
     val lunchExpense: Double = 0.0,
     val otherExpense: Double = 0.0,
     val remarks: String = "",
-    val dailyWage: Double? = null
+    val dailyWage: Double? = null,
+    val createdAt: Long = System.currentTimeMillis()
 ) {
     val journeyExpense: Double
         get() = autoTotoExpense + metroExpense + trainExpense + busExpense + lunchExpense

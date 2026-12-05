@@ -13,11 +13,15 @@ import java.io.File
 data class SavedPdfReport(
     val file: File,
     val year: Int,
+    val monthNumber: Int,
     val monthName: String,
     val fileName: String,
     val lastModifiedMillis: Long,
     val sizeBytes: Long
-)
+) {
+    val monthYearLabel: String
+        get() = "$monthName $year"
+}
 
 class LocalFolderManager(private val context: Context) {
 
@@ -45,7 +49,7 @@ class LocalFolderManager(private val context: Context) {
     fun pdfFileForMonth(year: Int, month: Int): File {
         val monthName = DutyCalculations.monthName(month)
         val dir = monthDirectory(year, month)
-        return File(dir, "Monthly_Duty_Report_${monthName}_${year}.pdf")
+        return File(dir, "$monthName $year Duty Report.pdf")
     }
 
     fun writeMonthSnapshot(
@@ -56,6 +60,10 @@ class LocalFolderManager(private val context: Context) {
     ) {
         val dir = monthDirectory(month.year, month.month)
         val snapshotFile = File(dir, "monthly_record.json")
+        val workedDuties = duties
+            .filter { it.isWorked }
+            .sortedWith(compareBy<DailyDutyEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id })
+
         val json = JSONObject().apply {
             put("year", month.year)
             put("month", month.month)
@@ -83,11 +91,12 @@ class LocalFolderManager(private val context: Context) {
                 })
             }
             put("dailyDuties", JSONArray().apply {
-                duties.forEach { d ->
+                workedDuties.forEachIndexed { index, d ->
                     put(JSONObject().apply {
+                        put("serialNo", index + 1)
                         put("dayOfMonth", d.dayOfMonth)
                         put("date", DutyCalculations.formatDateDdMmYyyy(month.year, month.month, d.dayOfMonth))
-                        put("isWorked", d.isWorked)
+                        put("isWorked", true)
                         put("place", d.place)
                         put("autoTotoExpense", d.autoTotoExpense)
                         put("metroExpense", d.metroExpense)
@@ -119,14 +128,32 @@ class LocalFolderManager(private val context: Context) {
         snapshotFile.writeText(json.toString(2))
     }
 
+    /**
+     * Deletes only the JSON snapshot for a deleted month while preserving all generated PDF reports.
+     */
+    fun deleteMonthSnapshotOnly(year: Int, month: Int) {
+        val dir = File(File(monthlyRecordsRoot(), year.toString()), DutyCalculations.monthName(month))
+        val snapshot = File(dir, "monthly_record.json")
+        if (snapshot.exists()) {
+            snapshot.delete()
+        }
+    }
+
+    fun deletePdfFile(file: File): Boolean {
+        return file.exists() && file.delete()
+    }
+
     fun listSavedPdfReports(): List<SavedPdfReport> {
         val root = monthlyRecordsRoot()
         if (!root.exists()) return emptyList()
+        val monthNames = DutyCalculations.allMonthNames()
         val results = mutableListOf<SavedPdfReport>()
         root.listFiles()?.filter { it.isDirectory }?.forEach { yearDir ->
             val year = yearDir.name.toIntOrNull() ?: return@forEach
             yearDir.listFiles()?.filter { it.isDirectory }?.forEach { monthDir ->
                 val monthName = monthDir.name
+                val monthNumber = (monthNames.indexOfFirst { it.equals(monthName, ignoreCase = true) } + 1)
+                    .takeIf { it > 0 } ?: 1
                 monthDir.listFiles()
                     ?.filter { it.isFile && it.extension.equals("pdf", ignoreCase = true) }
                     ?.forEach { pdf ->
@@ -134,6 +161,7 @@ class LocalFolderManager(private val context: Context) {
                             SavedPdfReport(
                                 file = pdf,
                                 year = year,
+                                monthNumber = monthNumber,
                                 monthName = monthName,
                                 fileName = pdf.name,
                                 lastModifiedMillis = pdf.lastModified(),
@@ -143,7 +171,11 @@ class LocalFolderManager(private val context: Context) {
                     }
             }
         }
-        return results.sortedByDescending { it.lastModifiedMillis }
+        return results.sortedWith(
+            compareByDescending<SavedPdfReport> { it.year }
+                .thenByDescending { it.monthNumber }
+                .thenByDescending { it.lastModifiedMillis }
+        )
     }
 
     fun relativeFolderLabel(year: Int, month: Int): String {

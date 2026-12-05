@@ -22,21 +22,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,9 +51,9 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.entity.MonthlyRecordEntity
 import com.example.domain.DutyCalculations
+import com.example.ui.components.DeleteMonthConfirmationDialog
 import com.example.ui.components.FooterCredit
 import com.example.ui.components.MonthlyRecordSummaryCard
-import com.example.ui.theme.CrimsonDue
 import com.example.ui.theme.DeepNavyBlue
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.MutedSlate
@@ -92,27 +88,12 @@ fun MonthlyRecordsScreen(
     }
 
     monthPendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { monthPendingDelete = null },
-            title = { Text("Delete Monthly Record?") },
-            text = {
-                Text(
-                    "Permanently delete ${DutyCalculations.monthName(target.month)} ${target.year} and all its daily duty entries and document work? This cannot be undone."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteMonth(target)
-                        monthPendingDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonDue)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { monthPendingDelete = null }) { Text("Cancel") }
+        DeleteMonthConfirmationDialog(
+            monthTitle = "${DutyCalculations.monthName(target.month)} ${target.year}",
+            onDismiss = { monthPendingDelete = null },
+            onConfirmDelete = {
+                onDeleteMonth(target)
+                monthPendingDelete = null
             }
         )
     }
@@ -314,31 +295,13 @@ fun MonthlyRecordsScreen(
                     items = summariesInYear,
                     key = { it.month.id }
                 ) { summary ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 5.dp)
-                    ) {
-                        MonthlyRecordSummaryCard(
-                            summary = summary,
-                            currencySymbol = sym,
-                            onClick = { onOpenMonth(summary.month.id) }
-                        )
-                        IconButton(
-                            onClick = { monthPendingDelete = summary.month },
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 4.dp, end = 4.dp)
-                                .size(34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.DeleteOutline,
-                                contentDescription = "Delete month record",
-                                tint = MutedSlate.copy(alpha = 0.7f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                    MonthlyRecordSummaryCard(
+                        summary = summary,
+                        currencySymbol = sym,
+                        onClick = { onOpenMonth(summary.month.id) },
+                        onDeleteMonthClick = { monthPendingDelete = summary.month },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                    )
                 }
             }
         }

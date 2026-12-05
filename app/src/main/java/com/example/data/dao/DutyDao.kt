@@ -50,21 +50,24 @@ interface DutyDao {
     @Delete
     suspend fun deleteMonth(month: MonthlyRecordEntity)
 
-    // --- Daily Duties ---
-    @Query("SELECT * FROM daily_duties ORDER BY monthId ASC, dayOfMonth ASC")
+    // --- Work Entries (Daily Duties) ---
+    @Query("SELECT * FROM daily_duties WHERE isWorked = 1 ORDER BY monthId ASC, dayOfMonth ASC, createdAt ASC, id ASC")
     fun observeAllDuties(): Flow<List<DailyDutyEntity>>
 
-    @Query("SELECT * FROM daily_duties ORDER BY monthId ASC, dayOfMonth ASC")
+    @Query("SELECT * FROM daily_duties WHERE isWorked = 1 ORDER BY monthId ASC, dayOfMonth ASC, createdAt ASC, id ASC")
     suspend fun getAllDutiesOnce(): List<DailyDutyEntity>
 
-    @Query("SELECT * FROM daily_duties WHERE monthId = :monthId ORDER BY dayOfMonth ASC")
+    @Query("SELECT * FROM daily_duties WHERE monthId = :monthId AND isWorked = 1 ORDER BY dayOfMonth ASC, createdAt ASC, id ASC")
     fun observeDutiesForMonth(monthId: Long): Flow<List<DailyDutyEntity>>
 
-    @Query("SELECT * FROM daily_duties WHERE monthId = :monthId ORDER BY dayOfMonth ASC")
+    @Query("SELECT * FROM daily_duties WHERE monthId = :monthId AND isWorked = 1 ORDER BY dayOfMonth ASC, createdAt ASC, id ASC")
     suspend fun getDutiesForMonthOnce(monthId: Long): List<DailyDutyEntity>
 
-    @Query("SELECT * FROM daily_duties WHERE monthId = :monthId AND dayOfMonth = :dayOfMonth LIMIT 1")
-    suspend fun getDutyForDay(monthId: Long, dayOfMonth: Int): DailyDutyEntity?
+    @Query("SELECT * FROM daily_duties WHERE id = :dutyId LIMIT 1")
+    suspend fun getDutyById(dutyId: Long): DailyDutyEntity?
+
+    @Query("SELECT COUNT(*) FROM daily_duties WHERE monthId = :monthId AND dayOfMonth = :dayOfMonth AND isWorked = 1 AND id != :excludeId")
+    suspend fun countWorkedEntriesForDate(monthId: Long, dayOfMonth: Int, excludeId: Long = -1L): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDuties(duties: List<DailyDutyEntity>)
@@ -74,6 +77,9 @@ interface DutyDao {
 
     @Update
     suspend fun updateDuty(duty: DailyDutyEntity)
+
+    @Query("DELETE FROM daily_duties WHERE id = :dutyId")
+    suspend fun deleteDutyById(dutyId: Long)
 
     // --- Document Work (Aadhar / PAN / Voter) ---
     @Query("SELECT * FROM document_works ORDER BY monthId ASC, dayOfMonth ASC, id ASC")
@@ -102,13 +108,13 @@ interface DutyDao {
 
     // --- Atomic Transactions ---
     @Transaction
-    suspend fun createMonthWithDays(
+    suspend fun createEmptyMonth(
         year: Int,
         month: Int,
         daysInMonth: Int,
         dailyWageRate: Double
     ): Long {
-        val monthId = insertMonth(
+        return insertMonth(
             MonthlyRecordEntity(
                 year = year,
                 month = month,
@@ -116,15 +122,6 @@ interface DutyDao {
                 dailyWageRate = dailyWageRate
             )
         )
-        val initialDays = (1..daysInMonth).map { day ->
-            DailyDutyEntity(
-                monthId = monthId,
-                dayOfMonth = day,
-                isWorked = false
-            )
-        }
-        insertDuties(initialDays)
-        return monthId
     }
 
     @Transaction
@@ -153,8 +150,12 @@ interface DutyDao {
         upsertSettings(settings.copy(id = 1))
         for ((month, duties, docs) in monthsWithData) {
             val newMonthId = insertMonth(month.copy(id = 0))
-            val mappedDuties = duties.map { it.copy(id = 0, monthId = newMonthId) }
-            insertDuties(mappedDuties)
+            val mappedDuties = duties
+                .filter { it.isWorked }
+                .map { it.copy(id = 0, monthId = newMonthId, isWorked = true) }
+            if (mappedDuties.isNotEmpty()) {
+                insertDuties(mappedDuties)
+            }
             for (doc in docs) {
                 upsertDocumentWork(doc.copy(id = 0, monthId = newMonthId))
             }

@@ -14,7 +14,7 @@ import com.example.domain.MonthlyFinancialSummary
 import java.io.File
 import java.io.FileOutputStream
 
-class MonthlyPdfGenerator {
+open class MonthlyPdfGenerator {
 
     companion object {
         private const val PAGE_WIDTH = 595 // A4 width in PostScript points (72 dpi)
@@ -95,7 +95,7 @@ class MonthlyPdfGenerator {
         color = COLOR_BORDER
     }
 
-    fun generateMonthlyReport(
+    open fun generateMonthlyReport(
         outputFile: File,
         settings: AppSettingsEntity,
         summary: MonthlyFinancialSummary,
@@ -109,11 +109,9 @@ class MonthlyPdfGenerator {
         val generatedDate = DutyCalculations.formatTodayDdMmYyyy()
         val sym = settings.currencySymbol.ifBlank { "₹" }
 
-        val rowsToRender = if (settings.pdfIncludeUnworkedDays) {
-            duties.sortedBy { it.dayOfMonth }
-        } else {
-            duties.filter { it.isWorked }.sortedBy { it.dayOfMonth }
-        }
+        val rowsToRender = duties
+            .filter { it.isWorked }
+            .sortedWith(compareBy<DailyDutyEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id })
 
         // First calculate total page count cleanly via two-pass rendering or page list tracking
         val renderedPages = buildPagePlans(
@@ -230,27 +228,40 @@ class MonthlyPdfGenerator {
         cursorY += 19f
 
         val rowHeight = 16.5f
-        rows.forEachIndexed { idx, duty ->
-            if (cursorY + rowHeight > maxContentY) {
-                cursorY = startNewPage(withTableHeader = true)
-            }
-            val rowY = cursorY
-            val isAlt = idx % 2 == 1
+        if (rows.isEmpty()) {
+            val emptyRowY = cursorY
             currentOps.add { canvas ->
-                drawDutyRow(
-                    canvas = canvas,
-                    topY = rowY,
-                    rowHeight = rowHeight,
-                    colWidths = colWidths,
-                    duty = duty,
-                    year = month.year,
-                    month = month.month,
-                    sym = sym,
-                    includeRemarks = includeRemarks,
-                    isAlt = isAlt
-                )
+                fillPaint.color = Color.WHITE
+                canvas.drawRect(MARGIN_X, emptyRowY, MARGIN_X + CONTENT_WIDTH, emptyRowY + rowHeight, fillPaint)
+                canvas.drawRect(MARGIN_X, emptyRowY, MARGIN_X + CONTENT_WIDTH, emptyRowY + rowHeight, borderPaint)
+                canvas.drawText("No work entries recorded for this month.", MARGIN_X + 8f, emptyRowY + 11.2f, cellMutedPaint)
             }
             cursorY += rowHeight
+        } else {
+            rows.forEachIndexed { idx, duty ->
+                if (cursorY + rowHeight > maxContentY) {
+                    cursorY = startNewPage(withTableHeader = true)
+                }
+                val rowY = cursorY
+                val serialNo = idx + 1
+                val isAlt = idx % 2 == 1
+                currentOps.add { canvas ->
+                    drawDutyRow(
+                        canvas = canvas,
+                        topY = rowY,
+                        rowHeight = rowHeight,
+                        colWidths = colWidths,
+                        serialNumber = serialNo,
+                        duty = duty,
+                        year = month.year,
+                        month = month.month,
+                        sym = sym,
+                        includeRemarks = includeRemarks,
+                        isAlt = isAlt
+                    )
+                }
+                cursorY += rowHeight
+            }
         }
 
         // Totals Row
@@ -433,6 +444,7 @@ class MonthlyPdfGenerator {
         topY: Float,
         rowHeight: Float,
         colWidths: FloatArray,
+        serialNumber: Int,
         duty: DailyDutyEntity,
         year: Int,
         month: Int,
@@ -440,11 +452,7 @@ class MonthlyPdfGenerator {
         includeRemarks: Boolean,
         isAlt: Boolean
     ) {
-        fillPaint.color = when {
-            duty.isWorked -> Color.WHITE
-            isAlt -> Color.parseColor("#F8FAFD")
-            else -> Color.parseColor("#FDFEFF")
-        }
+        fillPaint.color = if (isAlt) Color.parseColor("#F8FAFD") else Color.WHITE
         canvas.drawRect(MARGIN_X, topY, MARGIN_X + CONTENT_WIDTH, topY + rowHeight, fillPaint)
 
         val dateStr = DutyCalculations.formatDateDdMmYyyy(year, month, duty.dayOfMonth)
@@ -452,30 +460,30 @@ class MonthlyPdfGenerator {
 
         val values = if (includeRemarks) {
             arrayOf(
-                duty.dayOfMonth.toString(),
+                serialNumber.toString(),
                 dateStr,
-                if (duty.isWorked) duty.place.ifBlank { "Worked" } else "—",
-                if (duty.isWorked) fmtExp(duty.autoTotoExpense) else "",
-                if (duty.isWorked) fmtExp(duty.metroExpense) else "",
-                if (duty.isWorked) fmtExp(duty.trainExpense) else "",
-                if (duty.isWorked) fmtExp(duty.busExpense) else "",
-                if (duty.isWorked) fmtExp(duty.lunchExpense) else "",
-                if (duty.isWorked) fmtExp(duty.otherExpense) else "",
-                if (duty.isWorked) DutyCalculations.formatCurrency(duty.totalDailyExpense, sym) else "Unworked",
-                if (duty.isWorked) duty.remarks else ""
+                duty.place.ifBlank { "Worked" },
+                fmtExp(duty.autoTotoExpense),
+                fmtExp(duty.metroExpense),
+                fmtExp(duty.trainExpense),
+                fmtExp(duty.busExpense),
+                fmtExp(duty.lunchExpense),
+                fmtExp(duty.otherExpense),
+                DutyCalculations.formatCurrency(duty.totalDailyExpense, sym),
+                duty.remarks.ifBlank { "-" }
             )
         } else {
             arrayOf(
-                duty.dayOfMonth.toString(),
+                serialNumber.toString(),
                 dateStr,
-                if (duty.isWorked) duty.place.ifBlank { "Worked" } else "—",
-                if (duty.isWorked) fmtExp(duty.autoTotoExpense) else "",
-                if (duty.isWorked) fmtExp(duty.metroExpense) else "",
-                if (duty.isWorked) fmtExp(duty.trainExpense) else "",
-                if (duty.isWorked) fmtExp(duty.busExpense) else "",
-                if (duty.isWorked) fmtExp(duty.lunchExpense) else "",
-                if (duty.isWorked) fmtExp(duty.otherExpense) else "",
-                if (duty.isWorked) DutyCalculations.formatCurrency(duty.totalDailyExpense, sym) else "Unworked"
+                duty.place.ifBlank { "Worked" },
+                fmtExp(duty.autoTotoExpense),
+                fmtExp(duty.metroExpense),
+                fmtExp(duty.trainExpense),
+                fmtExp(duty.busExpense),
+                fmtExp(duty.lunchExpense),
+                fmtExp(duty.otherExpense),
+                DutyCalculations.formatCurrency(duty.totalDailyExpense, sym)
             )
         }
 
@@ -485,8 +493,7 @@ class MonthlyPdfGenerator {
             val w = colWidths[idx]
             val paint = Paint(
                 when {
-                    !duty.isWorked && idx >= 2 -> cellMutedPaint
-                    idx == 9 && duty.isWorked -> cellBoldPaint
+                    idx == 9 -> cellBoldPaint
                     else -> cellTextPaint
                 }
             )

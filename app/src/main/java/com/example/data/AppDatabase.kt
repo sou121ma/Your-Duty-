@@ -19,7 +19,7 @@ import com.example.data.entity.MonthlyRecordEntity
         DailyDutyEntity::class,
         DocumentWorkEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -54,6 +54,51 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS daily_duties_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        monthId INTEGER NOT NULL,
+                        dayOfMonth INTEGER NOT NULL,
+                        isWorked INTEGER NOT NULL,
+                        place TEXT NOT NULL,
+                        autoTotoExpense REAL NOT NULL,
+                        metroExpense REAL NOT NULL,
+                        trainExpense REAL NOT NULL,
+                        busExpense REAL NOT NULL,
+                        lunchExpense REAL NOT NULL,
+                        otherExpense REAL NOT NULL,
+                        remarks TEXT NOT NULL,
+                        dailyWage REAL,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(monthId) REFERENCES monthly_records(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO daily_duties_new (
+                        id, monthId, dayOfMonth, isWorked, place,
+                        autoTotoExpense, metroExpense, trainExpense, busExpense,
+                        lunchExpense, otherExpense, remarks, dailyWage, createdAt
+                    )
+                    SELECT
+                        id, monthId, dayOfMonth, isWorked, place,
+                        autoTotoExpense, metroExpense, trainExpense, busExpense,
+                        lunchExpense, otherExpense, remarks, dailyWage, id
+                    FROM daily_duties
+                    WHERE isWorked = 1
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE daily_duties")
+                db.execSQL("ALTER TABLE daily_duties_new RENAME TO daily_duties")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_daily_duties_monthId ON daily_duties(monthId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_daily_duties_monthId_dayOfMonth ON daily_duties(monthId, dayOfMonth)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -61,7 +106,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "your_duty_list.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

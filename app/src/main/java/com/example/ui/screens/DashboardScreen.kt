@@ -39,6 +39,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.entity.MonthlyRecordEntity
 import com.example.domain.DutyCalculations
+import com.example.ui.components.DeleteMonthConfirmationDialog
 import com.example.ui.components.FooterCredit
 import com.example.ui.components.MonthlyRecordSummaryCard
 import com.example.ui.theme.AmberContainer
@@ -74,8 +80,21 @@ fun DashboardScreen(
     uiState: DutyAppUiState,
     onAddNewMonthClick: () -> Unit,
     onOpenMonth: (Long) -> Unit,
+    onDeleteMonth: (MonthlyRecordEntity) -> Unit,
     contentPadding: PaddingValues
 ) {
+    var monthPendingDelete by remember { mutableStateOf<MonthlyRecordEntity?>(null) }
+
+    monthPendingDelete?.let { target ->
+        DeleteMonthConfirmationDialog(
+            monthTitle = "${DutyCalculations.monthName(target.month)} ${target.year}",
+            onDismiss = { monthPendingDelete = null },
+            onConfirmDelete = {
+                onDeleteMonth(target)
+                monthPendingDelete = null
+            }
+        )
+    }
     val (todayYear, todayMonth, todayDay) = uiState.currentCalendarTriple
     val currentMonthName = DutyCalculations.monthName(todayMonth)
     val currentDaysCount = DutyCalculations.daysInMonth(todayYear, todayMonth)
@@ -509,6 +528,7 @@ fun DashboardScreen(
                     summary = summary,
                     currencySymbol = sym,
                     onClick = { onOpenMonth(summary.month.id) },
+                    onDeleteMonthClick = { monthPendingDelete = summary.month },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                 )
             }

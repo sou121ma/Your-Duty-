@@ -29,9 +29,9 @@
     <string name="card_pending_dues">Outstanding Dues</string>
 
     <!-- Monthly Duty List -->
-    <string name="action_add_worked_day">+ Add Worked Day</string>
+    <string name="action_add_worked_day">+ Add Work</string>
     <string name="action_export_pdf">Export PDF</string>
-    <string name="action_save_duty">Save Duty</string>
+    <string name="action_save_duty">Save Work</string>
     <string name="action_cancel">Cancel</string>
     <string name="section_document_work">Aadhar / PAN / Voter Work</string>
     <string name="section_financial_summary">Monthly Financial Summary</string>

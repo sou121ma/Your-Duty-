@@ -192,4 +192,104 @@ class DutyCalculationsTest {
         assertTrue(summary.hasMixedDailyWages)
         assertEquals(5 * 750.0 + 800.0, summary.totalWorkingEarnings, 0.001)
     }
+
+    @Test
+    fun multipleWorkEntriesOnSameDateCountEachEntryAsWorkingDay() {
+        val settings = AppSettingsEntity(dailyWorkingRate = 700.0)
+        val dec = MonthlyRecordEntity(
+            id = 20L,
+            year = 2026,
+            month = 12,
+            totalDaysInMonth = 31,
+            dailyWageRate = 700.0
+        )
+
+        // Dec 5 (2 entries), Dec 8 (1 entry), Dec 10 (1 entry) => 4 working entries × ₹700 = ₹2,800
+        val duties = listOf(
+            DailyDutyEntity(
+                id = 1L,
+                monthId = 20L,
+                dayOfMonth = 5,
+                isWorked = true,
+                place = "Kolkata",
+                autoTotoExpense = 20.0,
+                metroExpense = 40.0,
+                dailyWage = 700.0,
+                createdAt = 100L
+            ),
+            DailyDutyEntity(
+                id = 2L,
+                monthId = 20L,
+                dayOfMonth = 5,
+                isWorked = true,
+                place = "Howrah",
+                trainExpense = 15.0,
+                busExpense = 25.0,
+                lunchExpense = 60.0,
+                dailyWage = 700.0,
+                createdAt = 200L
+            ),
+            DailyDutyEntity(
+                id = 3L,
+                monthId = 20L,
+                dayOfMonth = 8,
+                isWorked = true,
+                place = "Durgapur",
+                trainExpense = 120.0,
+                otherExpense = 30.0,
+                dailyWage = 700.0,
+                createdAt = 300L
+            ),
+            DailyDutyEntity(
+                id = 4L,
+                monthId = 20L,
+                dayOfMonth = 10,
+                isWorked = true,
+                place = "Kolkata",
+                metroExpense = 30.0,
+                dailyWage = 700.0,
+                createdAt = 400L
+            )
+        )
+
+        val summary = DutyCalculations.calculateAllSummaries(
+            months = listOf(dec),
+            allDuties = duties,
+            allDocumentWorks = emptyList(),
+            settings = settings
+        ).first()
+
+        assertEquals(4, summary.totalWorkingDays)
+        assertEquals(2800.0, summary.totalWorkingEarnings, 0.001)
+        assertEquals(310.0, summary.totalJourneyExpenses, 0.001)
+        assertEquals(30.0, summary.totalOtherExpenses, 0.001)
+        assertEquals(340.0, summary.totalMonthlyExpenses, 0.001)
+        assertEquals(3140.0, summary.monthlyTotal, 0.001)
+        assertEquals(3140.0, summary.totalOutstandingAmount, 0.001)
+    }
+
+    @Test
+    fun emptyMonthHasZeroWorkingDaysAndZeroTotals() {
+        val settings = AppSettingsEntity(dailyWorkingRate = 700.0)
+        val dec = MonthlyRecordEntity(
+            id = 30L,
+            year = 2026,
+            month = 12,
+            totalDaysInMonth = 31,
+            dailyWageRate = 700.0
+        )
+
+        val summary = DutyCalculations.calculateAllSummaries(
+            months = listOf(dec),
+            allDuties = emptyList(),
+            allDocumentWorks = emptyList(),
+            settings = settings
+        ).first()
+
+        assertEquals(0, summary.totalWorkingDays)
+        assertEquals(0.0, summary.totalWorkingEarnings, 0.001)
+        assertEquals(0.0, summary.totalMonthlyExpenses, 0.001)
+        assertEquals(0.0, summary.monthlyTotal, 0.001)
+        assertEquals(0.0, summary.totalOutstandingAmount, 0.001)
+    }
 }

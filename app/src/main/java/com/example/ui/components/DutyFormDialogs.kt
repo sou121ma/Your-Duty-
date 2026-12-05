@@ -24,8 +24,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -35,7 +36,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,54 +56,69 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.entity.DailyDutyEntity
 import com.example.data.entity.DocumentWorkEntity
+import com.example.data.repository.DutyRepository
 import com.example.domain.DutyCalculations
-import com.example.ui.theme.AmberContainer
-import com.example.ui.theme.AmberExpense
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonDue
+import com.example.ui.theme.EmeraldContainer
 import com.example.ui.theme.EmeraldGreen
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SoftBorderBlue
 import com.example.ui.theme.SoftIceBlue
 
 @Composable
-fun WorkedDayFormDialog(
+fun WorkEntryFormDialog(
     monthId: Long,
     year: Int,
     month: Int,
     totalDaysInMonth: Int,
     existingDuties: List<DailyDutyEntity>,
-    initialDayOfMonth: Int,
-    isEditingExisting: Boolean,
+    existingEntry: DailyDutyEntity?,
+    applicableDailyWage: Double,
     currencySymbol: String,
     onDismiss: () -> Unit,
     onSave: (DailyDutyEntity) -> Unit,
-    onDelete: (dayOfMonth: Int) -> Unit
+    onRequestDelete: ((DailyDutyEntity) -> Unit)? = null
 ) {
-    val dutiesByDay = remember(existingDuties) { existingDuties.associateBy { it.dayOfMonth } }
-    var selectedDay by remember { mutableIntStateOf(initialDayOfMonth.coerceIn(1, totalDaysInMonth)) }
-    var explicitEditMode by remember { mutableStateOf(isEditingExisting) }
+    val isEditing = existingEntry != null
+    val defaultDay = remember(year, month, totalDaysInMonth, existingEntry) {
+        if (existingEntry != null) {
+            existingEntry.dayOfMonth
+        } else {
+            val (todayY, todayM, todayD) = DutyCalculations.todayTriple()
+            if (todayY == year && todayM == month) todayD.coerceIn(1, totalDaysInMonth) else 1
+        }
+    }
+
+    var selectedDay by remember { mutableIntStateOf(defaultDay.coerceIn(1, totalDaysInMonth)) }
     var showDayPicker by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    val initialEntry = dutiesByDay[selectedDay]?.takeIf { it.isWorked && explicitEditMode }
-
-    var place by remember { mutableStateOf(initialEntry?.place ?: "") }
-    var remarks by remember { mutableStateOf(initialEntry?.remarks ?: "") }
-    var autoTotoText by remember { mutableStateOf(amountToInput(initialEntry?.autoTotoExpense)) }
-    var metroText by remember { mutableStateOf(amountToInput(initialEntry?.metroExpense)) }
-    var trainText by remember { mutableStateOf(amountToInput(initialEntry?.trainExpense)) }
-    var busText by remember { mutableStateOf(amountToInput(initialEntry?.busExpense)) }
-    var lunchText by remember { mutableStateOf(amountToInput(initialEntry?.lunchExpense)) }
-    var otherText by remember { mutableStateOf(amountToInput(initialEntry?.otherExpense)) }
+    var place by remember { mutableStateOf(existingEntry?.place ?: "") }
+    var remarks by remember { mutableStateOf(existingEntry?.remarks ?: "") }
+    var autoTotoText by remember { mutableStateOf(amountToInput(existingEntry?.autoTotoExpense)) }
+    var metroText by remember { mutableStateOf(amountToInput(existingEntry?.metroExpense)) }
+    var trainText by remember { mutableStateOf(amountToInput(existingEntry?.trainExpense)) }
+    var busText by remember { mutableStateOf(amountToInput(existingEntry?.busExpense)) }
+    var lunchText by remember { mutableStateOf(amountToInput(existingEntry?.lunchExpense)) }
+    var otherText by remember { mutableStateOf(amountToInput(existingEntry?.otherExpense)) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    val existingWorkedOnSelectedDay = dutiesByDay[selectedDay]?.takeIf { it.isWorked }
-    val isDuplicateBlocked = !explicitEditMode && existingWorkedOnSelectedDay != null
+    // Count existing entries per date (excluding this entry if editing)
+    val countByDay = remember(existingDuties, existingEntry) {
+        val excludeId = existingEntry?.id ?: -1L
+        existingDuties
+            .filter { it.isWorked && it.id != excludeId }
+            .groupingBy { it.dayOfMonth }
+            .eachCount()
+    }
+    val otherEntriesOnSelectedDate = countByDay[selectedDay] ?: 0
+    val isMaxReachedForDate = otherEntriesOnSelectedDate >= DutyRepository.MAX_WORK_ENTRIES_PER_DATE
 
     val autoVal = parseAmount(autoTotoText)
     val metroVal = parseAmount(metroText)
@@ -112,45 +127,7 @@ fun WorkedDayFormDialog(
     val lunchVal = parseAmount(lunchText)
     val otherVal = parseAmount(otherText)
     val totalDaily = autoVal + metroVal + trainVal + busVal + lunchVal + otherVal
-
-    fun loadExistingForSelectedDay(entry: DailyDutyEntity) {
-        explicitEditMode = true
-        place = entry.place
-        remarks = entry.remarks
-        autoTotoText = amountToInput(entry.autoTotoExpense)
-        metroText = amountToInput(entry.metroExpense)
-        trainText = amountToInput(entry.trainExpense)
-        busText = amountToInput(entry.busExpense)
-        lunchText = amountToInput(entry.lunchExpense)
-        otherText = amountToInput(entry.otherExpense)
-        validationError = null
-    }
-
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Duty Entry?") },
-            text = {
-                Text(
-                    "Remove the worked duty entry for ${DutyCalculations.formatDateDdMmYyyy(year, month, selectedDay)}? The date will reset to unworked."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDelete(selectedDay)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonDue)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
-            }
-        )
-    }
+    val displayWage = existingEntry?.dailyWage ?: applicableDailyWage
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -164,7 +141,7 @@ fun WorkedDayFormDialog(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (explicitEditMode) "Edit Worked Day" else "Add Worked Day",
+                        text = if (isEditing) "Edit Work Entry" else "Add Work",
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
@@ -173,13 +150,13 @@ fun WorkedDayFormDialog(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                if (explicitEditMode && existingWorkedOnSelectedDay != null) {
+                if (existingEntry != null && onRequestDelete != null) {
                     TextButton(
-                        onClick = { showDeleteConfirm = true },
+                        onClick = { onRequestDelete(existingEntry) },
                         colors = ButtonDefaults.textButtonColors(contentColor = CrimsonDue),
                         modifier = Modifier.testTag("delete_duty_button")
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete duty", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Delete, contentDescription = "Delete work entry", modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Delete")
                     }
@@ -190,15 +167,54 @@ fun WorkedDayFormDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 470.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Daily Wage Banner
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = EmeraldContainer,
+                    border = BorderStroke(1.dp, EmeraldGreen.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.CurrencyRupee,
+                                contentDescription = null,
+                                tint = EmeraldGreen,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Applicable Daily Wage",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = EmeraldGreen
+                            )
+                        }
+                        Text(
+                            text = DutyCalculations.formatCurrency(displayWage, currencySymbol),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = EmeraldGreen
+                        )
+                    }
+                }
+
                 // Date Picker Trigger
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = SoftIceBlue,
-                    border = BorderStroke(1.dp, SoftBorderBlue),
+                    border = BorderStroke(1.dp, if (isMaxReachedForDate) CrimsonDue else SoftBorderBlue),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
@@ -216,7 +232,7 @@ fun WorkedDayFormDialog(
                             Icon(
                                 imageVector = Icons.Default.CalendarToday,
                                 contentDescription = "Select date",
-                                tint = MaterialTheme.colorScheme.primary,
+                                tint = if (isMaxReachedForDate) CrimsonDue else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
@@ -242,64 +258,75 @@ fun WorkedDayFormDialog(
                 }
 
                 if (showDayPicker) {
-                    DayOfMonthGridPicker(
+                    DayOfMonthCountGridPicker(
                         totalDays = totalDaysInMonth,
                         selectedDay = selectedDay,
-                        workedDays = dutiesByDay.values.filter { it.isWorked }.map { it.dayOfMonth }.toSet(),
+                        entryCountByDay = countByDay,
                         onDaySelected = { day ->
                             selectedDay = day
-                            explicitEditMode = false
                             showDayPicker = false
                             validationError = null
                         }
                     )
                 }
 
-                // Duplicate Date Warning
-                if (isDuplicateBlocked && existingWorkedOnSelectedDay != null) {
+                // Max 2 entries per date warning / 1 entry info
+                if (isMaxReachedForDate) {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = AmberContainer,
-                        border = BorderStroke(1.dp, AmberExpense.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(12.dp),
+                        color = CrimsonContainer,
+                        border = BorderStroke(1.dp, CrimsonDue.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("max_entries_warning_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.WarningAmber,
+                                contentDescription = null,
+                                tint = CrimsonDue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Maximum 2 work entries are allowed for this date.",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = CrimsonDue
+                            )
+                        }
+                    }
+                } else if (otherEntriesOnSelectedDate == 1) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SoftIceBlue,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.WarningAmber,
-                                    contentDescription = null,
-                                    tint = AmberExpense,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Duty already recorded for ${DutyCalculations.formatDateDdMmYyyy(year, month, selectedDay)}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = AmberExpense
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Duplicate entries for the same date are prevented. Choose another date or edit the existing record.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = RoyalBlue,
+                                modifier = Modifier.size(16.dp)
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            OutlinedButton(
-                                onClick = { loadExistingForSelectedDay(existingWorkedOnSelectedDay) },
-                                modifier = Modifier.testTag("switch_to_edit_existing_button")
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Edit Existing Entry")
-                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "1 entry already exists for this date. You can add 1 more entry (max 2 per date).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
                         }
                     }
                 }
 
-                // Basic Information Section
+                // Work Details Section
                 Text(
-                    text = "Basic Information",
+                    text = "Work Details",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -311,12 +338,12 @@ fun WorkedDayFormDialog(
                         if (validationError != null) validationError = null
                     },
                     label = { Text("Place / Work Location") },
-                    placeholder = { Text("e.g., Titagarh SBI, Southern Avenue") },
+                    placeholder = { Text("e.g., Kolkata, Howrah, Titagarh SBI") },
                     leadingIcon = {
                         Icon(Icons.Default.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
                     singleLine = true,
-                    enabled = !isDuplicateBlocked,
+                    enabled = !isMaxReachedForDate,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -333,7 +360,7 @@ fun WorkedDayFormDialog(
                         Icon(Icons.Outlined.Notes, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     },
                     singleLine = true,
-                    enabled = !isDuplicateBlocked,
+                    enabled = !isMaxReachedForDate,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -356,7 +383,7 @@ fun WorkedDayFormDialog(
                         value = autoTotoText,
                         onValueChange = { autoTotoText = it },
                         currencySymbol = currencySymbol,
-                        enabled = !isDuplicateBlocked,
+                        enabled = !isMaxReachedForDate,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("expense_auto_input")
@@ -366,7 +393,7 @@ fun WorkedDayFormDialog(
                         value = metroText,
                         onValueChange = { metroText = it },
                         currencySymbol = currencySymbol,
-                        enabled = !isDuplicateBlocked,
+                        enabled = !isMaxReachedForDate,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("expense_metro_input")
@@ -379,7 +406,7 @@ fun WorkedDayFormDialog(
                         value = trainText,
                         onValueChange = { trainText = it },
                         currencySymbol = currencySymbol,
-                        enabled = !isDuplicateBlocked,
+                        enabled = !isMaxReachedForDate,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("expense_train_input")
@@ -389,7 +416,7 @@ fun WorkedDayFormDialog(
                         value = busText,
                         onValueChange = { busText = it },
                         currencySymbol = currencySymbol,
-                        enabled = !isDuplicateBlocked,
+                        enabled = !isMaxReachedForDate,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("expense_bus_input")
@@ -402,7 +429,7 @@ fun WorkedDayFormDialog(
                         value = lunchText,
                         onValueChange = { lunchText = it },
                         currencySymbol = currencySymbol,
-                        enabled = !isDuplicateBlocked,
+                        enabled = !isMaxReachedForDate,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("expense_lunch_input")
@@ -412,7 +439,7 @@ fun WorkedDayFormDialog(
                         value = otherText,
                         onValueChange = { otherText = it },
                         currencySymbol = currencySymbol,
-                        enabled = !isDuplicateBlocked,
+                        enabled = !isMaxReachedForDate,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("expense_other_input")
@@ -434,7 +461,7 @@ fun WorkedDayFormDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Total Daily Expense",
+                            text = "Total Daily Expenses",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -469,13 +496,17 @@ fun WorkedDayFormDialog(
             Button(
                 onClick = {
                     val cleanPlace = place.trim()
+                    if (isMaxReachedForDate) {
+                        validationError = "Maximum 2 work entries are allowed for this date."
+                        return@Button
+                    }
                     if (cleanPlace.isEmpty()) {
                         validationError = "Please enter the Place / Work Location."
                         return@Button
                     }
                     onSave(
                         DailyDutyEntity(
-                            id = existingWorkedOnSelectedDay?.id ?: 0,
+                            id = existingEntry?.id ?: 0L,
                             monthId = monthId,
                             dayOfMonth = selectedDay,
                             isWorked = true,
@@ -487,11 +518,12 @@ fun WorkedDayFormDialog(
                             lunchExpense = lunchVal,
                             otherExpense = otherVal,
                             remarks = remarks.trim(),
-                            dailyWage = existingWorkedOnSelectedDay?.dailyWage
+                            dailyWage = displayWage,
+                            createdAt = existingEntry?.createdAt ?: System.currentTimeMillis()
                         )
                     )
                 },
-                enabled = !isDuplicateBlocked,
+                enabled = !isMaxReachedForDate,
                 modifier = Modifier.testTag("save_duty_button")
             ) {
                 Text(stringResource(R.string.action_save_duty))
@@ -594,10 +626,10 @@ fun DocumentWorkFormDialog(
                 }
 
                 if (showDayPicker) {
-                    DayOfMonthGridPicker(
+                    DayOfMonthCountGridPicker(
                         totalDays = totalDaysInMonth,
                         selectedDay = selectedDay,
-                        workedDays = emptySet(),
+                        entryCountByDay = emptyMap(),
                         onDaySelected = {
                             selectedDay = it
                             showDayPicker = false
@@ -787,10 +819,10 @@ fun SingleAmountInputDialog(
 }
 
 @Composable
-private fun DayOfMonthGridPicker(
+private fun DayOfMonthCountGridPicker(
     totalDays: Int,
     selectedDay: Int,
-    workedDays: Set<Int>,
+    entryCountByDay: Map<Int, Int>,
     onDaySelected: (Int) -> Unit
 ) {
     val days = remember(totalDays) { (1..totalDays).toList() }
@@ -806,20 +838,21 @@ private fun DayOfMonthGridPicker(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(196.dp)
+                .height(206.dp)
                 .padding(8.dp)
         ) {
             items(days) { day ->
                 val isSelected = day == selectedDay
-                val isWorked = day in workedDays
+                val count = entryCountByDay[day] ?: 0
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
                         .background(
                             when {
                                 isSelected -> MaterialTheme.colorScheme.primary
-                                isWorked -> SoftIceBlue
+                                count >= 2 -> CrimsonContainer
+                                count == 1 -> SoftIceBlue
                                 else -> Color.Transparent
                             }
                         )
@@ -831,20 +864,21 @@ private fun DayOfMonthGridPicker(
                             text = day.toString(),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = MonoFontFamily,
-                                fontWeight = if (isSelected || isWorked) FontWeight.Bold else FontWeight.Normal
+                                fontWeight = if (isSelected || count > 0) FontWeight.Bold else FontWeight.Normal
                             ),
                             color = when {
                                 isSelected -> Color.White
-                                isWorked -> MaterialTheme.colorScheme.primary
+                                count >= 2 -> CrimsonDue
+                                count == 1 -> RoyalBlue
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
                         )
-                        if (isWorked && !isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(EmeraldGreen)
+                        if (count > 0 && !isSelected) {
+                            Text(
+                                text = "$count/2",
+                                fontSize = 8.sp,
+                                lineHeight = 8.sp,
+                                color = if (count >= 2) CrimsonDue else EmeraldGreen
                             )
                         }
                     }

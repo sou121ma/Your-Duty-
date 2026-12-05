@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,13 +33,12 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ViewAgenda
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,10 +70,11 @@ import com.example.data.entity.DailyDutyEntity
 import com.example.data.entity.DocumentWorkEntity
 import com.example.domain.DutyCalculations
 import com.example.domain.MonthlyFinancialSummary
+import com.example.ui.components.DeleteWorkConfirmationDialog
 import com.example.ui.components.DocumentWorkFormDialog
 import com.example.ui.components.FooterCredit
 import com.example.ui.components.SingleAmountInputDialog
-import com.example.ui.components.WorkedDayFormDialog
+import com.example.ui.components.WorkEntryFormDialog
 import com.example.ui.theme.AmberExpense
 import com.example.ui.theme.CrimsonDue
 import com.example.ui.theme.DeepNavyBlue
@@ -95,8 +95,8 @@ fun MonthlyDutyListScreen(
     uiState: DutyAppUiState,
     isGeneratingPdf: Boolean,
     onNavigateBack: () -> Unit,
-    onSaveWorkedDay: (DailyDutyEntity) -> Unit,
-    onClearWorkedDay: (monthId: Long, dayOfMonth: Int) -> Unit,
+    onSaveWorkEntry: (DailyDutyEntity) -> Unit,
+    onDeleteWorkEntry: (monthId: Long, dutyId: Long) -> Unit,
     onUpdateAdvance: (monthId: Long, advance: Double) -> Unit,
     onUpdateOpeningPreviousDue: (monthId: Long, due: Double?) -> Unit,
     onSaveDocumentWork: (DocumentWorkEntity) -> Unit,
@@ -116,33 +116,27 @@ fun MonthlyDutyListScreen(
     }
 
     val month = summary.month
-    val duties = uiState.dutiesForMonth(monthId)
+    val workEntries = uiState.dutiesForMonth(monthId)
     val documentWorks = uiState.docsForMonth(monthId)
     val settings = uiState.settings
     val sym = settings.currencySymbol.ifBlank { "₹" }
     val monthTitle = "${DutyCalculations.monthName(month.month)} ${month.year}"
     val isEarliestMonth = uiState.monthlySummaries.firstOrNull()?.month?.id == monthId
+    val isLatestMonth = uiState.monthlySummaries.lastOrNull()?.month?.id == monthId
+    val applicableNewWorkWage = if (isLatestMonth) settings.dailyWorkingRate else month.dailyWageRate
 
     var useTableView by rememberSaveable { mutableStateOf(true) }
-    var showOnlyWorked by rememberSaveable { mutableStateOf(false) }
 
     // Dialog states
-    var dutyDialogDay by remember { mutableStateOf<Int?>(null) }
-    var dutyDialogIsEditing by remember { mutableStateOf(false) }
+    var showWorkFormDialog by remember { mutableStateOf(false) }
+    var editingWorkEntry by remember { mutableStateOf<DailyDutyEntity?>(null) }
+    var pendingDeleteWorkEntry by remember { mutableStateOf<DailyDutyEntity?>(null) }
 
     var showDocDialog by remember { mutableStateOf(false) }
     var editingDocEntry by remember { mutableStateOf<DocumentWorkEntity?>(null) }
 
     var showAdvanceDialog by remember { mutableStateOf(false) }
     var showPrevDueDialog by remember { mutableStateOf(false) }
-
-    val displayedDuties = remember(duties, showOnlyWorked) {
-        if (showOnlyWorked) duties.filter { it.isWorked } else duties
-    }
-
-    val firstUnworkedDay = remember(duties) {
-        duties.firstOrNull { !it.isWorked }?.dayOfMonth ?: 1
-    }
 
     val tableHorizontalScroll = rememberScrollState()
 
@@ -151,7 +145,7 @@ fun MonthlyDutyListScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Top Header with Month, User Info, KPI Strip, and Primary Actions
+        // Top Header with Month, User Info, KPI Strip, and PDF Shortcut
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -229,7 +223,7 @@ fun MonthlyDutyListScreen(
                     }
                 }
 
-                // 3 Top Metrics: Working Days, Total Earnings, Total Expenses
+                // 3 Top Metrics: Working Days (Entries), Total Earnings, Total Expenses
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -237,8 +231,8 @@ fun MonthlyDutyListScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HeaderStatPill(
-                        label = "Working Days",
-                        value = "${summary.totalWorkingDays} / ${month.totalDaysInMonth}",
+                        label = "Work Entries",
+                        value = "${summary.totalWorkingDays}",
                         modifier = Modifier.weight(1f)
                     )
                     HeaderStatPill(
@@ -258,12 +252,12 @@ fun MonthlyDutyListScreen(
             }
         }
 
-        // Scrollable Body: Actions + Daily Table/Cards + Document Work + Financial Summary
+        // Scrollable Body
         LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
-            // Primary Actions Bar: "+ Add Worked Day" & "Export PDF"
+            // Primary Actions Bar: "+ Add Work" & "Export PDF"
             item {
                 Row(
                     modifier = Modifier
@@ -273,14 +267,14 @@ fun MonthlyDutyListScreen(
                 ) {
                     Button(
                         onClick = {
-                            dutyDialogDay = firstUnworkedDay
-                            dutyDialogIsEditing = false
+                            editingWorkEntry = null
+                            showWorkFormDialog = true
                         },
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1.3f)
                             .height(48.dp)
-                            .testTag("add_worked_day_button")
+                            .testTag("add_work_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -311,7 +305,7 @@ fun MonthlyDutyListScreen(
                 }
             }
 
-            // Filter & View Toggle Row
+            // Section Header & Table/Card Toggle
             item {
                 Row(
                     modifier = Modifier
@@ -320,16 +314,16 @@ fun MonthlyDutyListScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !showOnlyWorked,
-                            onClick = { showOnlyWorked = false },
-                            label = { Text("All (${month.totalDaysInMonth})") }
+                    Column {
+                        Text(
+                            text = "Saved Work Entries (${workEntries.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground
                         )
-                        FilterChip(
-                            selected = showOnlyWorked,
-                            onClick = { showOnlyWorked = true },
-                            label = { Text("Worked (${summary.totalWorkingDays})") }
+                        Text(
+                            text = "Up to 2 work entries per date • Continuous Sl.No",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MutedSlate
                         )
                     }
 
@@ -358,11 +352,56 @@ fun MonthlyDutyListScreen(
                 }
             }
 
-            // Daily Duty Register (Table View OR Card View)
-            if (useTableView) {
+            // Empty State OR Saved Work Entries Register
+            if (workEntries.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, SoftBorderBlue)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(SoftIceBlue),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WorkOutline,
+                                    contentDescription = null,
+                                    tint = RoyalBlue,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Text(
+                                text = "No Work Entries Yet",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "$monthTitle is currently empty. Tap \"+ Add Work\" to add your first work entry and automatically generate serial numbers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MutedSlate,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else if (useTableView) {
                 item {
                     Text(
-                        text = "Swipe table horizontally to view all expense columns. Tap any row to add or edit.",
+                        text = "Swipe horizontally to view all expense columns, Edit, and Delete actions.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MutedSlate,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -378,81 +417,57 @@ fun MonthlyDutyListScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, SoftBorderBlue)
                     ) {
-                        Column(
-                            modifier = Modifier.horizontalScroll(tableHorizontalScroll)
-                        ) {
-                            // Spreadsheet Header Row
+                        Column(modifier = Modifier.horizontalScroll(tableHorizontalScroll)) {
                             DutyTableHeaderRow()
 
-                            if (displayedDuties.isEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(860.dp)
-                                        .padding(24.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "No worked days recorded yet. Tap \"+ Add Worked Day\" to log duty.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MutedSlate
-                                    )
-                                }
-                            } else {
-                                displayedDuties.forEachIndexed { idx, duty ->
-                                    DutyTableDataRow(
-                                        duty = duty,
-                                        year = month.year,
-                                        month = month.month,
-                                        currencySymbol = sym,
-                                        isAlt = idx % 2 == 1,
-                                        onClick = {
-                                            dutyDialogDay = duty.dayOfMonth
-                                            dutyDialogIsEditing = duty.isWorked
-                                        }
-                                    )
-                                    HorizontalDivider(
-                                        color = SoftBorderBlue.copy(alpha = 0.55f),
-                                        thickness = 0.6.dp
-                                    )
-                                }
-                                DutyTableTotalsRow(summary = summary, currencySymbol = sym)
+                            workEntries.forEachIndexed { idx, duty ->
+                                val serialNumber = idx + 1
+                                DutyTableDataRow(
+                                    serialNumber = serialNumber,
+                                    duty = duty,
+                                    year = month.year,
+                                    month = month.month,
+                                    defaultWage = month.dailyWageRate,
+                                    currencySymbol = sym,
+                                    isAlt = idx % 2 == 1,
+                                    onEditClick = {
+                                        editingWorkEntry = duty
+                                        showWorkFormDialog = true
+                                    },
+                                    onDeleteClick = {
+                                        pendingDeleteWorkEntry = duty
+                                    }
+                                )
+                                HorizontalDivider(
+                                    color = SoftBorderBlue.copy(alpha = 0.55f),
+                                    thickness = 0.6.dp
+                                )
                             }
+                            DutyTableTotalsRow(summary = summary, currencySymbol = sym)
                         }
                     }
                 }
             } else {
-                if (displayedDuties.isEmpty()) {
-                    item {
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, SoftBorderBlue)
-                        ) {
-                            Text(
-                                text = "No worked days recorded yet.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MutedSlate,
-                                modifier = Modifier.padding(20.dp)
-                            )
-                        }
-                    }
-                } else {
-                    items(items = displayedDuties, key = { it.dayOfMonth }) { duty ->
-                        DutyDayCardRow(
-                            duty = duty,
-                            year = month.year,
-                            month = month.month,
-                            currencySymbol = sym,
-                            onClick = {
-                                dutyDialogDay = duty.dayOfMonth
-                                dutyDialogIsEditing = duty.isWorked
-                            },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                        )
-                    }
+                itemsIndexed(
+                    items = workEntries,
+                    key = { _, item -> item.id }
+                ) { idx, duty ->
+                    DutyDayCardRow(
+                        serialNumber = idx + 1,
+                        duty = duty,
+                        year = month.year,
+                        month = month.month,
+                        defaultWage = month.dailyWageRate,
+                        currencySymbol = sym,
+                        onEditClick = {
+                            editingWorkEntry = duty
+                            showWorkFormDialog = true
+                        },
+                        onDeleteClick = {
+                            pendingDeleteWorkEntry = duty
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
+                    )
                 }
             }
 
@@ -499,25 +514,41 @@ fun MonthlyDutyListScreen(
         }
     }
 
-    // Dialogs
-    dutyDialogDay?.let { day ->
-        WorkedDayFormDialog(
+    // Add / Edit Work Dialog
+    if (showWorkFormDialog) {
+        WorkEntryFormDialog(
             monthId = monthId,
             year = month.year,
             month = month.month,
             totalDaysInMonth = month.totalDaysInMonth,
-            existingDuties = duties,
-            initialDayOfMonth = day,
-            isEditingExisting = dutyDialogIsEditing,
+            existingDuties = workEntries,
+            existingEntry = editingWorkEntry,
+            applicableDailyWage = applicableNewWorkWage,
             currencySymbol = sym,
-            onDismiss = { dutyDialogDay = null },
-            onSave = { entity ->
-                onSaveWorkedDay(entity)
-                dutyDialogDay = null
+            onDismiss = {
+                showWorkFormDialog = false
+                editingWorkEntry = null
             },
-            onDelete = { deleteDay ->
-                onClearWorkedDay(monthId, deleteDay)
-                dutyDialogDay = null
+            onSave = { entity ->
+                onSaveWorkEntry(entity)
+                showWorkFormDialog = false
+                editingWorkEntry = null
+            },
+            onRequestDelete = { toDelete ->
+                showWorkFormDialog = false
+                editingWorkEntry = null
+                pendingDeleteWorkEntry = toDelete
+            }
+        )
+    }
+
+    // Delete Work Confirmation Dialog
+    pendingDeleteWorkEntry?.let { entry ->
+        DeleteWorkConfirmationDialog(
+            onDismiss = { pendingDeleteWorkEntry = null },
+            onConfirmDelete = {
+                onDeleteWorkEntry(monthId, entry.id)
+                pendingDeleteWorkEntry = null
             }
         )
     }
@@ -620,11 +651,13 @@ private fun HeaderStatPill(
 
 private object TableCols {
     val slNo: Dp = 44.dp
-    val date: Dp = 104.dp
-    val place: Dp = 152.dp
-    val expense: Dp = 74.dp
-    val total: Dp = 86.dp
-    val remarks: Dp = 152.dp
+    val date: Dp = 102.dp
+    val place: Dp = 148.dp
+    val wage: Dp = 76.dp
+    val expense: Dp = 72.dp
+    val total: Dp = 84.dp
+    val remarks: Dp = 136.dp
+    val actions: Dp = 88.dp
 }
 
 @Composable
@@ -638,14 +671,16 @@ private fun DutyTableHeaderRow() {
         HeaderCell("Sl.", TableCols.slNo, TextAlign.Center)
         HeaderCell("Date", TableCols.date, TextAlign.Start)
         HeaderCell("Place", TableCols.place, TextAlign.Start)
+        HeaderCell("Wage", TableCols.wage, TextAlign.End)
         HeaderCell("Auto/Toto", TableCols.expense, TextAlign.End)
         HeaderCell("Metro", TableCols.expense, TextAlign.End)
         HeaderCell("Train", TableCols.expense, TextAlign.End)
         HeaderCell("Bus", TableCols.expense, TextAlign.End)
         HeaderCell("Lunch", TableCols.expense, TextAlign.End)
         HeaderCell("Other", TableCols.expense, TextAlign.End)
-        HeaderCell("Total", TableCols.total, TextAlign.End)
+        HeaderCell("Total Exp.", TableCols.total, TextAlign.End)
         HeaderCell("From / Remarks", TableCols.remarks, TextAlign.Start)
+        HeaderCell("Actions", TableCols.actions, TextAlign.Center)
     }
 }
 
@@ -666,94 +701,103 @@ private fun HeaderCell(text: String, width: Dp, align: TextAlign) {
 
 @Composable
 private fun DutyTableDataRow(
+    serialNumber: Int,
     duty: DailyDutyEntity,
     year: Int,
     month: Int,
+    defaultWage: Double,
     currencySymbol: String,
     isAlt: Boolean,
-    onClick: () -> Unit
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit
 ) {
-    val bg = when {
-        duty.isWorked -> Color.White
-        isAlt -> Color(0xFFF7FAFE)
-        else -> Color(0xFFFCFDFF)
-    }
+    val bg = if (isAlt) Color(0xFFF7FAFE) else Color.White
     fun fmt(v: Double): String = if (v > 0.0) DutyCalculations.formatCurrency(v, currencySymbol) else "-"
+    val entryWage = duty.dailyWage ?: defaultWage
 
     Row(
         modifier = Modifier
             .background(bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 11.dp)
-            .testTag("duty_row_${duty.dayOfMonth}"),
+            .clickable(onClick = onEditClick)
+            .padding(vertical = 6.dp)
+            .testTag("work_row_$serialNumber"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         DataCell(
-            text = duty.dayOfMonth.toString(),
+            text = serialNumber.toString(),
             width = TableCols.slNo,
             align = TextAlign.Center,
             isMono = true,
-            color = if (duty.isWorked) RoyalBlue else SubtleSlate,
-            bold = duty.isWorked
+            color = RoyalBlue,
+            bold = true
         )
         DataCell(
             text = DutyCalculations.formatDateDdMmYyyy(year, month, duty.dayOfMonth),
             width = TableCols.date,
             align = TextAlign.Start,
-            isMono = true,
-            color = if (duty.isWorked) MaterialTheme.colorScheme.onSurface else MutedSlate
+            isMono = true
         )
-        if (duty.isWorked) {
-            DataCell(
-                text = duty.place.ifBlank { "Worked" },
-                width = TableCols.place,
-                align = TextAlign.Start,
-                bold = true
-            )
-            DataCell(fmt(duty.autoTotoExpense), TableCols.expense, TextAlign.End, isMono = true)
-            DataCell(fmt(duty.metroExpense), TableCols.expense, TextAlign.End, isMono = true)
-            DataCell(fmt(duty.trainExpense), TableCols.expense, TextAlign.End, isMono = true)
-            DataCell(fmt(duty.busExpense), TableCols.expense, TextAlign.End, isMono = true)
-            DataCell(fmt(duty.lunchExpense), TableCols.expense, TextAlign.End, isMono = true)
-            DataCell(fmt(duty.otherExpense), TableCols.expense, TextAlign.End, isMono = true)
-            DataCell(
-                text = DutyCalculations.formatCurrency(duty.totalDailyExpense, currencySymbol),
-                width = TableCols.total,
-                align = TextAlign.End,
-                isMono = true,
-                bold = true,
-                color = RoyalBlue
-            )
-            DataCell(duty.remarks.ifBlank { "-" }, TableCols.remarks, TextAlign.Start, color = MutedSlate)
-        } else {
-            Box(
+        DataCell(
+            text = duty.place.ifBlank { "Worked" },
+            width = TableCols.place,
+            align = TextAlign.Start,
+            bold = true
+        )
+        DataCell(
+            text = DutyCalculations.formatCurrency(entryWage, currencySymbol),
+            width = TableCols.wage,
+            align = TextAlign.End,
+            isMono = true,
+            color = EmeraldGreen,
+            bold = true
+        )
+        DataCell(fmt(duty.autoTotoExpense), TableCols.expense, TextAlign.End, isMono = true)
+        DataCell(fmt(duty.metroExpense), TableCols.expense, TextAlign.End, isMono = true)
+        DataCell(fmt(duty.trainExpense), TableCols.expense, TextAlign.End, isMono = true)
+        DataCell(fmt(duty.busExpense), TableCols.expense, TextAlign.End, isMono = true)
+        DataCell(fmt(duty.lunchExpense), TableCols.expense, TextAlign.End, isMono = true)
+        DataCell(fmt(duty.otherExpense), TableCols.expense, TextAlign.End, isMono = true)
+        DataCell(
+            text = DutyCalculations.formatCurrency(duty.totalDailyExpense, currencySymbol),
+            width = TableCols.total,
+            align = TextAlign.End,
+            isMono = true,
+            bold = true,
+            color = RoyalBlue
+        )
+        DataCell(duty.remarks.ifBlank { "-" }, TableCols.remarks, TextAlign.Start, color = MutedSlate)
+
+        Row(
+            modifier = Modifier.width(TableCols.actions),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onEditClick,
                 modifier = Modifier
-                    .width(TableCols.place)
-                    .padding(horizontal = 6.dp)
+                    .size(36.dp)
+                    .testTag("edit_work_row_$serialNumber")
             ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFFEDF2F8)
-                ) {
-                    Text(
-                        text = "Unworked  •  Tap to add",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SubtleSlate,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Edit work entry",
+                    tint = RoyalBlue,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-            repeat(6) {
-                DataCell("", TableCols.expense, TextAlign.End)
+            IconButton(
+                onClick = onDeleteClick,
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("delete_work_row_$serialNumber")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Delete work entry",
+                    tint = CrimsonDue,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-            DataCell(
-                text = DutyCalculations.formatCurrency(0.0, currencySymbol),
-                width = TableCols.total,
-                align = TextAlign.End,
-                isMono = true,
-                color = SubtleSlate
-            )
-            DataCell("", TableCols.remarks, TextAlign.Start)
         }
     }
 }
@@ -771,7 +815,8 @@ private fun DutyTableTotalsRow(
     ) {
         DataCell("", TableCols.slNo, TextAlign.Center)
         DataCell("TOTAL", TableCols.date, TextAlign.Start, bold = true, color = DeepNavyBlue)
-        DataCell("${summary.totalWorkingDays} Worked Days", TableCols.place, TextAlign.Start, bold = true, color = DeepNavyBlue)
+        DataCell("${summary.totalWorkingDays} Work Entries", TableCols.place, TextAlign.Start, bold = true, color = DeepNavyBlue)
+        DataCell(DutyCalculations.formatCurrency(summary.totalWorkingEarnings, currencySymbol), TableCols.wage, TextAlign.End, isMono = true, bold = true, color = EmeraldGreen)
         DataCell(DutyCalculations.formatCurrency(summary.totalAutoToto, currencySymbol), TableCols.expense, TextAlign.End, isMono = true, bold = true, color = DeepNavyBlue)
         DataCell(DutyCalculations.formatCurrency(summary.totalMetro, currencySymbol), TableCols.expense, TextAlign.End, isMono = true, bold = true, color = DeepNavyBlue)
         DataCell(DutyCalculations.formatCurrency(summary.totalTrain, currencySymbol), TableCols.expense, TextAlign.End, isMono = true, bold = true, color = DeepNavyBlue)
@@ -780,6 +825,7 @@ private fun DutyTableTotalsRow(
         DataCell(DutyCalculations.formatCurrency(summary.totalOtherExpenses, currencySymbol), TableCols.expense, TextAlign.End, isMono = true, bold = true, color = DeepNavyBlue)
         DataCell(DutyCalculations.formatCurrency(summary.totalMonthlyExpenses, currencySymbol), TableCols.total, TextAlign.End, isMono = true, bold = true, color = RoyalBlue)
         DataCell("Journey: ${DutyCalculations.formatCurrency(summary.totalJourneyExpenses, currencySymbol)}", TableCols.remarks, TextAlign.Start, bold = true, color = DeepNavyBlue)
+        DataCell("", TableCols.actions, TextAlign.Center)
     }
 }
 
@@ -810,26 +856,29 @@ private fun DataCell(
 
 @Composable
 private fun DutyDayCardRow(
+    serialNumber: Int,
     duty: DailyDutyEntity,
     year: Int,
     month: Int,
+    defaultWage: Double,
     currencySymbol: String,
-    onClick: () -> Unit,
+    onEditClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dateText = DutyCalculations.formatDateDdMmYyyy(year, month, duty.dayOfMonth)
     val dayShort = DutyCalculations.dayOfWeekName(year, month, duty.dayOfMonth, short = true)
+    val entryWage = duty.dailyWage ?: defaultWage
 
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (duty.isWorked) MaterialTheme.colorScheme.surface else Color(0xFFF7FAFE)
-        ),
-        border = BorderStroke(1.dp, if (duty.isWorked) SoftBorderBlue else SoftBorderBlue.copy(alpha = 0.6f))
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onEditClick)
+            .testTag("work_card_$serialNumber"),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, SoftBorderBlue)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -837,18 +886,21 @@ private fun DutyDayCardRow(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(if (duty.isWorked) SoftIceBlue else Color(0xFFE9EFF7)),
+                            .background(SoftIceBlue),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = duty.dayOfMonth.toString(),
+                            text = serialNumber.toString(),
                             style = MaterialTheme.typography.labelLarge.copy(fontFamily = MonoFontFamily),
-                            color = if (duty.isWorked) RoyalBlue else SubtleSlate
+                            color = RoyalBlue
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -859,48 +911,76 @@ private fun DutyDayCardRow(
                             color = MutedSlate
                         )
                         Text(
-                            text = if (duty.isWorked) duty.place else "Unworked (Tap to log duty)",
+                            text = duty.place,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (duty.isWorked) MaterialTheme.colorScheme.onSurface else SubtleSlate
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
-                if (duty.isWorked) {
+
+                Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = DutyCalculations.formatCurrency(duty.totalDailyExpense, currencySymbol),
-                        style = MaterialTheme.typography.titleSmall.copy(
+                        text = DutyCalculations.formatCurrency(entryWage, currencySymbol),
+                        style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = MonoFontFamily,
                             fontWeight = FontWeight.Bold
                         ),
+                        color = EmeraldGreen
+                    )
+                    Text(
+                        text = "Exp: ${DutyCalculations.formatCurrency(duty.totalDailyExpense, currencySymbol)}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                         color = RoyalBlue
                     )
                 }
             }
 
-            if (duty.isWorked) {
-                val breakdown = buildList {
-                    if (duty.autoTotoExpense > 0) add("Auto ${DutyCalculations.formatCurrency(duty.autoTotoExpense, currencySymbol)}")
-                    if (duty.metroExpense > 0) add("Metro ${DutyCalculations.formatCurrency(duty.metroExpense, currencySymbol)}")
-                    if (duty.trainExpense > 0) add("Train ${DutyCalculations.formatCurrency(duty.trainExpense, currencySymbol)}")
-                    if (duty.busExpense > 0) add("Bus ${DutyCalculations.formatCurrency(duty.busExpense, currencySymbol)}")
-                    if (duty.lunchExpense > 0) add("Lunch ${DutyCalculations.formatCurrency(duty.lunchExpense, currencySymbol)}")
-                    if (duty.otherExpense > 0) add("Other ${DutyCalculations.formatCurrency(duty.otherExpense, currencySymbol)}")
+            val breakdown = buildList {
+                if (duty.autoTotoExpense > 0) add("Auto ${DutyCalculations.formatCurrency(duty.autoTotoExpense, currencySymbol)}")
+                if (duty.metroExpense > 0) add("Metro ${DutyCalculations.formatCurrency(duty.metroExpense, currencySymbol)}")
+                if (duty.trainExpense > 0) add("Train ${DutyCalculations.formatCurrency(duty.trainExpense, currencySymbol)}")
+                if (duty.busExpense > 0) add("Bus ${DutyCalculations.formatCurrency(duty.busExpense, currencySymbol)}")
+                if (duty.lunchExpense > 0) add("Lunch ${DutyCalculations.formatCurrency(duty.lunchExpense, currencySymbol)}")
+                if (duty.otherExpense > 0) add("Other ${DutyCalculations.formatCurrency(duty.otherExpense, currencySymbol)}")
+            }
+            if (breakdown.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = breakdown.joinToString("  •  "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MutedSlate
+                )
+            }
+            if (duty.remarks.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Remarks: ${duty.remarks}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SubtleSlate
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = SoftBorderBlue.copy(alpha = 0.6f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(
+                    onClick = onEditClick,
+                    modifier = Modifier.testTag("card_edit_work_$serialNumber")
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Edit")
                 }
-                if (breakdown.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = breakdown.joinToString("  •  "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MutedSlate
-                    )
-                }
-                if (duty.remarks.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Remarks: ${duty.remarks}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SubtleSlate
-                    )
+                TextButton(
+                    onClick = onDeleteClick,
+                    modifier = Modifier.testTag("card_delete_work_$serialNumber")
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, tint = CrimsonDue, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Delete", color = CrimsonDue)
                 }
             }
         }
@@ -1108,7 +1188,7 @@ private fun FinancialSummaryCard(
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        text = "Automatic Excel-grade monthly accounting",
+                        text = "Calculated from saved work entries",
                         style = MaterialTheme.typography.labelSmall,
                         color = MutedSlate
                     )
@@ -1119,7 +1199,7 @@ private fun FinancialSummaryCard(
             HorizontalDivider(color = SoftBorderBlue)
             Spacer(modifier = Modifier.height(8.dp))
 
-            SummaryLine("Total Working Days", "${summary.totalWorkingDays} Days")
+            SummaryLine("Total Working Days (Entries)", "${summary.totalWorkingDays}")
             SummaryLine(
                 "Daily Wage Rate",
                 DutyCalculations.formatCurrency(summary.dailyWorkingRate, currencySymbol) +
@@ -1179,7 +1259,6 @@ private fun FinancialSummaryCard(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Editable Advance Received Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1210,14 +1289,12 @@ private fun FinancialSummaryCard(
                 )
             }
 
-            // Current Month Due
             SummaryLine(
                 label = "Current Month Due",
                 value = DutyCalculations.formatCurrency(summary.currentMonthDue, currencySymbol),
                 bold = true
             )
 
-            // Editable / Auto-Carried Previous Month Due Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1259,7 +1336,6 @@ private fun FinancialSummaryCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Grand Total Outstanding Banner
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

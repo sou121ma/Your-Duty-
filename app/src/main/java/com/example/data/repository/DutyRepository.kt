@@ -12,7 +12,6 @@ import com.example.data.storage.BackupManager
 import com.example.data.storage.LocalFolderManager
 import com.example.data.storage.SavedPdfReport
 import com.example.domain.DutyCalculations
-import com.example.domain.MonthlyFinancialSummary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -24,12 +23,21 @@ sealed class CreateMonthResult {
     data object DuplicateMonth : CreateMonthResult()
 }
 
+sealed class SaveWorkResult {
+    data object Success : SaveWorkResult()
+    data object MaxEntriesForDateReached : SaveWorkResult()
+}
+
 class DutyRepository(
     private val context: Context,
     private val dao: DutyDao,
     val folderManager: LocalFolderManager = LocalFolderManager(context),
     private val pdfGenerator: MonthlyPdfGenerator = MonthlyPdfGenerator()
 ) {
+
+    companion object {
+        const val MAX_WORK_ENTRIES_PER_DATE = 2
+    }
 
     val settingsFlow: Flow<AppSettingsEntity> = dao.observeSettings().map { it ?: AppSettingsEntity() }
     val monthsFlow: Flow<List<MonthlyRecordEntity>> = dao.observeAllMonthsChronological()
@@ -82,7 +90,7 @@ class DutyRepository(
 
         val settings = dao.getSettingsOnce() ?: AppSettingsEntity()
         val daysInMonth = DutyCalculations.daysInMonth(year, month)
-        val monthId = dao.createMonthWithDays(
+        val monthId = dao.createEmptyMonth(
             year = year,
             month = month,
             daysInMonth = daysInMonth,
@@ -95,44 +103,61 @@ class DutyRepository(
         return CreateMonthResult.Success(monthId)
     }
 
+    /**
+     * Deletes the monthly record and all its work entries and financial details from Room.
+     * Preserves all previously generated PDF reports and other months' records.
+     */
     suspend fun deleteMonth(month: MonthlyRecordEntity) {
         dao.deleteMonth(month)
+        withContext(Dispatchers.IO) {
+            folderManager.deleteMonthSnapshotOnly(month.year, month.month)
+        }
     }
 
-    suspend fun getDutyForDay(monthId: Long, dayOfMonth: Int): DailyDutyEntity? {
-        return dao.getDutyForDay(monthId, dayOfMonth)
-    }
+    suspend fun saveWorkEntry(duty: DailyDutyEntity): SaveWorkResult {
+        val isEditing = duty.id > 0L
+        val existingCount = dao.countWorkedEntriesForDate(
+            monthId = duty.monthId,
+            dayOfMonth = duty.dayOfMonth,
+            excludeId = if (isEditing) duty.id else -1L
+        )
+        if (existingCount >= MAX_WORK_ENTRIES_PER_DATE) {
+            return SaveWorkResult.MaxEntriesForDateReached
+        }
 
-    suspend fun saveWorkedDay(duty: DailyDutyEntity) {
-        val existing = dao.getDutyForDay(duty.monthId, duty.dayOfMonth)
         val settings = dao.getSettingsOnce() ?: AppSettingsEntity()
         val month = dao.getMonthByIdOnce(duty.monthId)
-        val resolvedWage = when {
-            duty.dailyWage != null -> duty.dailyWage
-            existing != null && existing.isWorked && existing.dailyWage != null -> existing.dailyWage
-            existing != null && existing.isWorked -> month?.dailyWageRate ?: settings.dailyWorkingRate
-            else -> settings.dailyWorkingRate
-        }
-        val entityToSave = if (existing != null) {
-            duty.copy(id = existing.id, isWorked = true, dailyWage = resolvedWage)
+
+        if (isEditing) {
+            val existing = dao.getDutyById(duty.id)
+            val resolvedWage = duty.dailyWage
+                ?: existing?.dailyWage
+                ?: month?.dailyWageRate
+                ?: settings.dailyWorkingRate
+            val updatedEntity = duty.copy(
+                id = duty.id,
+                isWorked = true,
+                dailyWage = resolvedWage,
+                createdAt = existing?.createdAt ?: duty.createdAt
+            )
+            dao.updateDuty(updatedEntity)
         } else {
-            duty.copy(isWorked = true, dailyWage = resolvedWage)
+            val resolvedWage = duty.dailyWage ?: month?.dailyWageRate ?: settings.dailyWorkingRate
+            val newEntity = duty.copy(
+                id = 0L,
+                isWorked = true,
+                dailyWage = resolvedWage,
+                createdAt = System.currentTimeMillis()
+            )
+            dao.upsertDuty(newEntity)
         }
-        dao.upsertDuty(entityToSave)
+
         withContext(Dispatchers.IO) { syncMonthSnapshot(duty.monthId) }
+        return SaveWorkResult.Success
     }
 
-    suspend fun clearWorkedDay(monthId: Long, dayOfMonth: Int) {
-        val existing = dao.getDutyForDay(monthId, dayOfMonth) ?: return
-        dao.upsertDuty(
-            DailyDutyEntity(
-                id = existing.id,
-                monthId = monthId,
-                dayOfMonth = dayOfMonth,
-                isWorked = false,
-                dailyWage = null
-            )
-        )
+    suspend fun deleteWorkEntry(monthId: Long, dutyId: Long) {
+        dao.deleteDutyById(dutyId)
         withContext(Dispatchers.IO) { syncMonthSnapshot(monthId) }
     }
 
@@ -168,7 +193,9 @@ class DutyRepository(
         val summary = summaries.firstOrNull { it.month.id == monthId }
             ?: throw IllegalStateException("Selected month record was not found.")
 
-        val monthDuties = allDuties.filter { it.monthId == monthId }.sortedBy { it.dayOfMonth }
+        val monthDuties = allDuties
+            .filter { it.monthId == monthId && it.isWorked }
+            .sortedWith(compareBy<DailyDutyEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id })
         val monthDocs = allDocs.filter { it.monthId == monthId }.sortedBy { it.dayOfMonth }
 
         val outputFile = folderManager.pdfFileForMonth(summary.month.year, summary.month.month)
@@ -181,6 +208,10 @@ class DutyRepository(
         )
     }
 
+    suspend fun deletePdfReport(file: File): Boolean = withContext(Dispatchers.IO) {
+        folderManager.deletePdfFile(file)
+    }
+
     suspend fun copyFileToUri(sourceFile: File, targetUri: Uri) = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(targetUri)?.use { out ->
             sourceFile.inputStream().use { input ->
@@ -191,7 +222,6 @@ class DutyRepository(
 
     suspend fun exportBackupToUri(targetUri: Uri): File = withContext(Dispatchers.IO) {
         val json = buildBackupJson()
-        // Also keep a timestamped local copy in Your Duty List/Backups
         val localFile = File(
             folderManager.backupsDirectory(),
             "YourDutyList_Backup_${DutyCalculations.formatTodayDdMmYyyy()}.json"
@@ -204,16 +234,6 @@ class DutyRepository(
         localFile
     }
 
-    suspend fun createLocalBackupFile(): File = withContext(Dispatchers.IO) {
-        val json = buildBackupJson()
-        val localFile = File(
-            folderManager.backupsDirectory(),
-            "YourDutyList_Backup_${DutyCalculations.formatTodayDdMmYyyy()}.json"
-        )
-        localFile.writeText(json)
-        localFile
-    }
-
     suspend fun restoreBackupFromUri(sourceUri: Uri): Int = withContext(Dispatchers.IO) {
         val rawJson = context.contentResolver.openInputStream(sourceUri)?.use { input ->
             input.bufferedReader(Charsets.UTF_8).readText()
@@ -222,7 +242,6 @@ class DutyRepository(
         val payload = BackupManager.parseBackup(rawJson)
         dao.replaceAllDataForRestore(payload.settings, payload.monthsWithData)
 
-        // Rebuild local folder snapshots for all restored months
         val restoredMonths = dao.getAllMonthsOnce()
         restoredMonths.forEach { m -> syncMonthSnapshot(m.id) }
         restoredMonths.size
@@ -242,7 +261,9 @@ class DutyRepository(
             val summary = summaries.firstOrNull { it.month.id == monthId } ?: return
             folderManager.writeMonthSnapshot(
                 month = summary.month,
-                duties = allDuties.filter { it.monthId == monthId }.sortedBy { it.dayOfMonth },
+                duties = allDuties
+                    .filter { it.monthId == monthId && it.isWorked }
+                    .sortedWith(compareBy<DailyDutyEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id }),
                 docs = allDocs.filter { it.monthId == monthId }.sortedBy { it.dayOfMonth },
                 summary = summary
             )

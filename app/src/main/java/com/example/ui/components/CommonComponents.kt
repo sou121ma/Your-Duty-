@@ -23,7 +23,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
@@ -34,6 +36,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -110,8 +115,6 @@ fun AddNewMonthDialog(
     var selectedMonth by remember { mutableIntStateOf(todayMonth) }
 
     val isDuplicate = existingMonthChecker(selectedYear, selectedMonth)
-    val daysCount = DutyCalculations.daysInMonth(selectedYear, selectedMonth)
-    val isLeapFeb = selectedMonth == 2 && DutyCalculations.isLeapYear(selectedYear)
     val months = remember { DutyCalculations.allMonthNames() }
 
     AlertDialog(
@@ -140,7 +143,7 @@ fun AddNewMonthDialog(
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
-                        text = "Select month & year to generate record",
+                        text = "Select month & year to create an empty record",
                         style = MaterialTheme.typography.bodySmall,
                         color = MutedSlate
                     )
@@ -149,7 +152,6 @@ fun AddNewMonthDialog(
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                // Year selector row
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = SoftIceBlue,
@@ -192,7 +194,6 @@ fun AddNewMonthDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // 3x4 Month Grid
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -214,11 +215,7 @@ fun AddNewMonthDialog(
                             },
                             border = BorderStroke(
                                 width = 1.dp,
-                                color = when {
-                                    isSelected -> MaterialTheme.colorScheme.primary
-                                    exists -> SoftBorderBlue
-                                    else -> SoftBorderBlue
-                                }
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else SoftBorderBlue
                             ),
                             modifier = Modifier
                                 .height(46.dp)
@@ -243,7 +240,6 @@ fun AddNewMonthDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Info / Duplicate Warning Banner
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = if (isDuplicate) MaterialTheme.colorScheme.errorContainer else EmeraldContainer,
@@ -264,8 +260,7 @@ fun AddNewMonthDialog(
                             text = if (isDuplicate) {
                                 "${DutyCalculations.monthName(selectedMonth)} $selectedYear already exists. Duplicate months are not allowed."
                             } else {
-                                "${DutyCalculations.monthName(selectedMonth)} $selectedYear has $daysCount days" +
-                                    if (isLeapFeb) " (Leap Year)." else "."
+                                "Creates an empty record for ${DutyCalculations.monthName(selectedMonth)} $selectedYear. Add work entries anytime."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isDuplicate) CrimsonDue else EmeraldGreen
@@ -280,7 +275,7 @@ fun AddNewMonthDialog(
                 enabled = !isDuplicate,
                 modifier = Modifier.testTag("confirm_add_month_button")
             ) {
-                Text("Create Month")
+                Text("Save")
             }
         },
         dismissButton = {
@@ -296,9 +291,12 @@ fun MonthlyRecordSummaryCard(
     summary: MonthlyFinancialSummary,
     currencySymbol: String,
     onClick: () -> Unit,
+    onDeleteMonthClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val monthTitle = "${DutyCalculations.monthName(summary.month.month)} ${summary.month.year}"
+    var menuExpanded by remember { mutableStateOf(false) }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -316,7 +314,10 @@ fun MonthlyRecordSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
@@ -341,41 +342,82 @@ fun MonthlyRecordSummaryCard(
                     Column {
                         Text(
                             text = monthTitle,
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${summary.totalWorkingDays} of ${summary.month.totalDaysInMonth} days worked",
+                            text = "${summary.totalWorkingDays} work ${if (summary.totalWorkingDays == 1) "entry" else "entries"}  •  ${DutyCalculations.formatCurrency(summary.dailyWorkingRate, currencySymbol)}/day",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MutedSlate
+                            color = MutedSlate,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (summary.totalOutstandingAmount > 0.0) SoftIceBlue else EmeraldContainer
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalAlignment = Alignment.End
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (summary.totalOutstandingAmount > 0.0) SoftIceBlue else EmeraldContainer
                     ) {
-                        Text(
-                            text = "Outstanding",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MutedSlate
-                        )
-                        Text(
-                            text = DutyCalculations.formatCurrency(summary.totalOutstandingAmount, currencySymbol),
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = if (summary.totalOutstandingAmount > 0.0) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                EmeraldGreen
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                text = "Outstanding",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MutedSlate
+                            )
+                            Text(
+                                text = DutyCalculations.formatCurrency(summary.totalOutstandingAmount, currencySymbol),
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (summary.totalOutstandingAmount > 0.0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    EmeraldGreen
+                                }
+                            )
+                        }
+                    }
+
+                    if (onDeleteMonthClick != null) {
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.testTag("month_menu_${summary.month.year}_${summary.month.month}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Month options",
+                                    tint = MutedSlate
+                                )
                             }
-                        )
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Delete Month", color = CrimsonDue) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = null,
+                                            tint = CrimsonDue
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onDeleteMonthClick()
+                                    },
+                                    modifier = Modifier.testTag("delete_month_menu_item_${summary.month.year}_${summary.month.month}")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -431,6 +473,114 @@ private fun MetricMiniColumn(label: String, value: String) {
             overflow = TextOverflow.Ellipsis
         )
     }
+}
+
+@Composable
+fun DeleteMonthConfirmationDialog(
+    monthTitle: String,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text("Delete $monthTitle?", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Text(
+                text = "Are you sure you want to delete this entire month's duty record? All work entries and financial details associated with this month will be permanently deleted.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonDue),
+                modifier = Modifier.testTag("confirm_delete_month_button")
+            ) {
+                Text("Delete Month")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun DeleteWorkConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text("Delete Work Entry", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Text(
+                text = "Are you sure you want to delete this work entry?",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonDue),
+                modifier = Modifier.testTag("confirm_delete_work_button")
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+fun DeletePdfConfirmationDialog(
+    pdfFileName: String,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(22.dp),
+        title = { Text("Delete PDF Report", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Are you sure you want to permanently delete this PDF report?",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = pdfFileName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MutedSlate
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(containerColor = CrimsonDue),
+                modifier = Modifier.testTag("confirm_delete_pdf_button")
+            ) {
+                Text("Delete")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable

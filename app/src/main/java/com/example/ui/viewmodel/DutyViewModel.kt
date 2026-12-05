@@ -47,7 +47,9 @@ data class DutyAppUiState(
         monthlySummaries.firstOrNull { it.month.id == monthId }
 
     fun dutiesForMonth(monthId: Long): List<DailyDutyEntity> =
-        allDutiesByMonth[monthId].orEmpty().sortedBy { it.dayOfMonth }
+        allDutiesByMonth[monthId].orEmpty()
+            .filter { it.isWorked }
+            .sortedWith(compareBy<DailyDutyEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id })
 
     fun docsForMonth(monthId: Long): List<DocumentWorkEntity> =
         allDocsByMonth[monthId].orEmpty().sortedBy { it.dayOfMonth }
@@ -198,17 +200,37 @@ class DutyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveWorkedDay(duty: DailyDutyEntity) {
+    fun saveWorkEntry(duty: DailyDutyEntity, onResult: (com.example.data.repository.SaveWorkResult) -> Unit = {}) {
         viewModelScope.launch {
-            repository.saveWorkedDay(duty)
-            _statusMessage.value = "Duty entry saved."
+            val result = repository.saveWorkEntry(duty)
+            when (result) {
+                com.example.data.repository.SaveWorkResult.Success -> {
+                    _statusMessage.value = if (duty.id > 0L) "Work entry updated." else "Work entry saved."
+                }
+                com.example.data.repository.SaveWorkResult.MaxEntriesForDateReached -> {
+                    _statusMessage.value = "Maximum 2 work entries are allowed for this date."
+                }
+            }
+            onResult(result)
         }
     }
 
-    fun clearWorkedDay(monthId: Long, dayOfMonth: Int) {
+    fun deleteWorkEntry(monthId: Long, dutyId: Long) {
         viewModelScope.launch {
-            repository.clearWorkedDay(monthId, dayOfMonth)
-            _statusMessage.value = "Duty entry cleared."
+            repository.deleteWorkEntry(monthId, dutyId)
+            _statusMessage.value = "Work entry deleted."
+        }
+    }
+
+    fun deletePdfReport(file: File) {
+        viewModelScope.launch {
+            val deleted = repository.deletePdfReport(file)
+            refreshSavedPdfs()
+            _statusMessage.value = if (deleted) {
+                "PDF report deleted."
+            } else {
+                "Unable to delete PDF report."
+            }
         }
     }
 

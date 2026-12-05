@@ -14,7 +14,7 @@ data class BackupPayload(
 )
 
 object BackupManager {
-    private const val BACKUP_SCHEMA_VERSION = 2
+    private const val BACKUP_SCHEMA_VERSION = 3
 
     fun serializeBackup(
         settings: AppSettingsEntity,
@@ -22,7 +22,7 @@ object BackupManager {
         duties: List<DailyDutyEntity>,
         documentWorks: List<DocumentWorkEntity>
     ): String {
-        val dutiesByMonth = duties.groupBy { it.monthId }
+        val dutiesByMonth = duties.filter { it.isWorked }.groupBy { it.monthId }
         val docsByMonth = documentWorks.groupBy { it.monthId }
 
         val root = JSONObject().apply {
@@ -53,23 +53,26 @@ object BackupManager {
                         }
                         put("createdAt", m.createdAt)
                         put("duties", JSONArray().apply {
-                            dutiesByMonth[m.id].orEmpty().sortedBy { it.dayOfMonth }.forEach { d ->
-                                put(JSONObject().apply {
-                                    put("dayOfMonth", d.dayOfMonth)
-                                    put("isWorked", d.isWorked)
-                                    put("place", d.place)
-                                    put("autoTotoExpense", d.autoTotoExpense)
-                                    put("metroExpense", d.metroExpense)
-                                    put("trainExpense", d.trainExpense)
-                                    put("busExpense", d.busExpense)
-                                    put("lunchExpense", d.lunchExpense)
-                                    put("otherExpense", d.otherExpense)
-                                    put("remarks", d.remarks)
-                                    if (d.dailyWage != null) {
-                                        put("dailyWage", d.dailyWage)
-                                    }
-                                })
-                            }
+                            dutiesByMonth[m.id].orEmpty()
+                                .sortedWith(compareBy<DailyDutyEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id })
+                                .forEach { d ->
+                                    put(JSONObject().apply {
+                                        put("dayOfMonth", d.dayOfMonth)
+                                        put("isWorked", true)
+                                        put("place", d.place)
+                                        put("autoTotoExpense", d.autoTotoExpense)
+                                        put("metroExpense", d.metroExpense)
+                                        put("trainExpense", d.trainExpense)
+                                        put("busExpense", d.busExpense)
+                                        put("lunchExpense", d.lunchExpense)
+                                        put("otherExpense", d.otherExpense)
+                                        put("remarks", d.remarks)
+                                        if (d.dailyWage != null) {
+                                            put("dailyWage", d.dailyWage)
+                                        }
+                                        put("createdAt", d.createdAt)
+                                    })
+                                }
                         })
                         put("documentWorks", JSONArray().apply {
                             docsByMonth[m.id].orEmpty().sortedBy { it.dayOfMonth }.forEach { w ->
@@ -135,38 +138,42 @@ object BackupManager {
                 createdAt = mObj.optLong("createdAt", System.currentTimeMillis())
             )
 
-            val dutiesMap = mutableMapOf<Int, DailyDutyEntity>()
+            // Preserve multiple worked entries per date (up to 2 per date)
+            val countPerDay = mutableMapOf<Int, Int>()
+            val workedDuties = mutableListOf<DailyDutyEntity>()
             val dutiesArray = mObj.optJSONArray("duties") ?: JSONArray()
             for (j in 0 until dutiesArray.length()) {
                 val dObj = dutiesArray.getJSONObject(j)
                 val day = dObj.getInt("dayOfMonth")
                 if (day !in 1..totalDays) continue
-                val isWorked = dObj.optBoolean("isWorked", false)
+                val isWorked = dObj.optBoolean("isWorked", true)
+                if (!isWorked) continue
+                val currentCount = countPerDay[day] ?: 0
+                if (currentCount >= 2) continue
+                countPerDay[day] = currentCount + 1
+
                 val entryWage = if (dObj.has("dailyWage") && !dObj.isNull("dailyWage")) {
                     dObj.getDouble("dailyWage").coerceAtLeast(0.0)
-                } else if (isWorked) {
-                    monthDailyWageRate
                 } else {
-                    null
+                    monthDailyWageRate
                 }
-                dutiesMap[day] = DailyDutyEntity(
-                    monthId = 0,
-                    dayOfMonth = day,
-                    isWorked = isWorked,
-                    place = dObj.optString("place", ""),
-                    autoTotoExpense = dObj.optDouble("autoTotoExpense", 0.0).coerceAtLeast(0.0),
-                    metroExpense = dObj.optDouble("metroExpense", 0.0).coerceAtLeast(0.0),
-                    trainExpense = dObj.optDouble("trainExpense", 0.0).coerceAtLeast(0.0),
-                    busExpense = dObj.optDouble("busExpense", 0.0).coerceAtLeast(0.0),
-                    lunchExpense = dObj.optDouble("lunchExpense", 0.0).coerceAtLeast(0.0),
-                    otherExpense = dObj.optDouble("otherExpense", 0.0).coerceAtLeast(0.0),
-                    remarks = dObj.optString("remarks", ""),
-                    dailyWage = entryWage
+                workedDuties.add(
+                    DailyDutyEntity(
+                        monthId = 0,
+                        dayOfMonth = day,
+                        isWorked = true,
+                        place = dObj.optString("place", ""),
+                        autoTotoExpense = dObj.optDouble("autoTotoExpense", 0.0).coerceAtLeast(0.0),
+                        metroExpense = dObj.optDouble("metroExpense", 0.0).coerceAtLeast(0.0),
+                        trainExpense = dObj.optDouble("trainExpense", 0.0).coerceAtLeast(0.0),
+                        busExpense = dObj.optDouble("busExpense", 0.0).coerceAtLeast(0.0),
+                        lunchExpense = dObj.optDouble("lunchExpense", 0.0).coerceAtLeast(0.0),
+                        otherExpense = dObj.optDouble("otherExpense", 0.0).coerceAtLeast(0.0),
+                        remarks = dObj.optString("remarks", ""),
+                        dailyWage = entryWage,
+                        createdAt = dObj.optLong("createdAt", j.toLong() + 1L)
+                    )
                 )
-            }
-            // Ensure every day of the month exists
-            val fullDuties = (1..totalDays).map { day ->
-                dutiesMap[day] ?: DailyDutyEntity(monthId = 0, dayOfMonth = day, isWorked = false)
             }
 
             val docsList = mutableListOf<DocumentWorkEntity>()
@@ -186,7 +193,7 @@ object BackupManager {
                     )
                 )
             }
-            monthsWithData.add(Triple(monthEntity, fullDuties, docsList))
+            monthsWithData.add(Triple(monthEntity, workedDuties, docsList))
         }
 
         return BackupPayload(settings = settings, monthsWithData = monthsWithData)
