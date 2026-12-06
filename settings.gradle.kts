@@ -25,3 +25,4 @@ dependencyResolutionManagement {
 rootProject.name = "Your Duty List"
 
 include(":app")
+include(":dutylite")

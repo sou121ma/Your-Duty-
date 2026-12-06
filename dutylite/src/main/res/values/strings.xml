@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Duty Lite</string>
+    <string name="footer_credit">Created by Soumajit Maity</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_months">Months</string>
+    <string name="nav_reports">Reports</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Registration -->
+    <string name="register_title">Welcome to Duty Lite</string>
+    <string name="register_subtitle">Fast, lightweight offline duty and daily expense tracker.</string>
+    <string name="label_full_name">Full Name</string>
+    <string name="label_mobile">Mobile Number</string>
+    <string name="label_daily_wages">Daily Wages (₹)</string>
+    <string name="action_get_started">Save &amp; Continue</string>
+
+    <!-- Dashboard & Months -->
+    <string name="action_add_new_month">Add New Month</string>
+    <string name="action_view_months">View Monthly Records</string>
+    <string name="action_add_work">+ Add Work</string>
+    <string name="action_export_pdf">Export PDF</string>
+    <string name="error_max_two_entries">Maximum 2 work entries are allowed for this date.</string>
+
+    <!-- Social & Helps Me -->
+    <string name="social_whatsapp">WhatsApp</string>
+    <string name="social_facebook">Facebook</string>
+    <string name="social_instagram">Instagram</string>
+    <string name="helps_me_title">Helps Me ❤️</string>
+    <string name="helps_me_message">If you like this application, support my contribution with just ₹5 to ₹10.\n\nThank you for supporting my work!\n\n– Soumajit Maity</string>
+    <string name="helps_me_optional">Contribution is completely optional.</string>
+</resources>

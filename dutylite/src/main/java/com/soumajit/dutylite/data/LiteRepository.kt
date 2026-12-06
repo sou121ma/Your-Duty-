@@ -1,0 +1,195 @@
+package com.soumajit.dutylite.data
+
+import android.content.Context
+import android.net.Uri
+import com.soumajit.dutylite.domain.LiteCalculations
+import com.soumajit.dutylite.pdf.LitePdfGenerator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.io.File
+
+sealed class LiteCreateMonthResult {
+    data class Success(val monthId: Long) : LiteCreateMonthResult()
+    data object DuplicateMonth : LiteCreateMonthResult()
+}
+
+sealed class LiteSaveWorkResult {
+    data object Success : LiteSaveWorkResult()
+    data object MaxEntriesForDateReached : LiteSaveWorkResult()
+}
+
+data class LitePdfReportItem(
+    val file: File,
+    val year: Int,
+    val monthNumber: Int,
+    val monthName: String,
+    val lastModifiedMillis: Long,
+    val sizeBytes: Long
+) {
+    val monthYearLabel: String get() = "$monthName $year"
+}
+
+class LiteRepository(
+    private val context: Context,
+    private val dao: LiteDao,
+    private val pdfGenerator: LitePdfGenerator = LitePdfGenerator()
+) {
+    companion object {
+        const val MAX_ENTRIES_PER_DATE = 2
+    }
+
+    val profileFlow: Flow<LiteProfileEntity> = dao.observeProfile().map { it ?: LiteProfileEntity() }
+    val monthsFlow: Flow<List<LiteMonthEntity>> = dao.observeMonthsChronological()
+    val allEntriesFlow: Flow<List<LiteWorkEntryEntity>> = dao.observeAllEntries()
+
+    fun observeEntriesForMonth(monthId: Long): Flow<List<LiteWorkEntryEntity>> =
+        dao.observeEntriesForMonth(monthId)
+
+    fun reportsRootDir(): File = File(File(context.filesDir, "Duty Lite"), "Reports").apply { mkdirs() }
+
+    private fun pdfFileForMonth(year: Int, month: Int): File {
+        val monthName = LiteCalculations.monthName(month)
+        val dir = File(File(reportsRootDir(), year.toString()), monthName).apply { mkdirs() }
+        return File(dir, "$monthName $year Duty Lite Report.pdf")
+    }
+
+    suspend fun saveProfile(fullName: String, mobileNumber: String, dailyWage: Double) {
+        dao.upsertProfile(
+            LiteProfileEntity(
+                id = 1,
+                fullName = fullName.trim(),
+                mobileNumber = mobileNumber.trim(),
+                dailyWage = dailyWage.coerceAtLeast(0.0),
+                isRegistered = true
+            )
+        )
+    }
+
+    suspend fun createEmptyMonth(year: Int, month: Int): LiteCreateMonthResult {
+        val existing = dao.getMonthByYearAndMonth(year, month)
+        if (existing != null) return LiteCreateMonthResult.DuplicateMonth
+        val profile = dao.getProfileOnce() ?: LiteProfileEntity()
+        val id = dao.insertMonth(
+            LiteMonthEntity(
+                year = year,
+                month = month,
+                dailyWageRate = profile.dailyWage
+            )
+        )
+        return LiteCreateMonthResult.Success(id)
+    }
+
+    /**
+     * Deletes the month and its work entries from Room.
+     * Does NOT delete any previously generated PDF files.
+     */
+    suspend fun deleteMonth(month: LiteMonthEntity) {
+        dao.deleteMonth(month)
+    }
+
+    suspend fun saveWorkEntry(entry: LiteWorkEntryEntity): LiteSaveWorkResult {
+        val isEditing = entry.id > 0L
+        val countOnDate = dao.countEntriesForDate(
+            monthId = entry.monthId,
+            dayOfMonth = entry.dayOfMonth,
+            excludeId = if (isEditing) entry.id else -1L
+        )
+        if (countOnDate >= MAX_ENTRIES_PER_DATE) {
+            return LiteSaveWorkResult.MaxEntriesForDateReached
+        }
+
+        val profile = dao.getProfileOnce() ?: LiteProfileEntity()
+        val month = dao.getMonthByIdOnce(entry.monthId)
+        val applicableWage = month?.dailyWageRate ?: profile.dailyWage
+
+        if (isEditing) {
+            val existing = dao.getEntryById(entry.id)
+            dao.updateEntry(
+                entry.copy(
+                    dailyWage = existing?.dailyWage ?: applicableWage,
+                    createdAt = existing?.createdAt ?: entry.createdAt
+                )
+            )
+        } else {
+            dao.insertEntry(
+                entry.copy(
+                    id = 0L,
+                    dailyWage = applicableWage,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+        }
+        return LiteSaveWorkResult.Success
+    }
+
+    suspend fun deleteWorkEntry(entryId: Long) {
+        dao.deleteEntryById(entryId)
+    }
+
+    suspend fun updateAdvance(monthId: Long, advance: Double) {
+        val month = dao.getMonthByIdOnce(monthId) ?: return
+        dao.updateMonth(month.copy(advanceReceived = advance.coerceAtLeast(0.0)))
+    }
+
+    suspend fun generatePdfForMonth(monthId: Long): File = withContext(Dispatchers.IO) {
+        val profile = dao.getProfileOnce() ?: LiteProfileEntity()
+        val allMonths = dao.getAllMonthsOnce()
+        val allEntries = dao.getAllEntriesOnce()
+        val summaries = LiteCalculations.calculateSummaries(allMonths, allEntries)
+        val summary = summaries.firstOrNull { it.month.id == monthId }
+            ?: throw IllegalStateException("Selected month not found.")
+
+        val monthEntries = allEntries
+            .filter { it.monthId == monthId }
+            .sortedWith(compareBy<LiteWorkEntryEntity> { it.dayOfMonth }.thenBy { it.createdAt }.thenBy { it.id })
+
+        val outFile = pdfFileForMonth(summary.month.year, summary.month.month)
+        pdfGenerator.generateReport(outFile, profile, summary, monthEntries)
+    }
+
+    suspend fun listSavedPdfs(): List<LitePdfReportItem> = withContext(Dispatchers.IO) {
+        val root = reportsRootDir()
+        if (!root.exists()) return@withContext emptyList()
+        val monthNames = LiteCalculations.allMonths()
+        val items = mutableListOf<LitePdfReportItem>()
+        root.listFiles()?.filter { it.isDirectory }?.forEach { yearDir ->
+            val year = yearDir.name.toIntOrNull() ?: return@forEach
+            yearDir.listFiles()?.filter { it.isDirectory }?.forEach { monthDir ->
+                val monthName = monthDir.name
+                val monthNum = (monthNames.indexOfFirst { it.equals(monthName, ignoreCase = true) } + 1)
+                    .takeIf { it > 0 } ?: 1
+                monthDir.listFiles()
+                    ?.filter { it.isFile && it.extension.equals("pdf", ignoreCase = true) }
+                    ?.forEach { pdf ->
+                        items.add(
+                            LitePdfReportItem(
+                                file = pdf,
+                                year = year,
+                                monthNumber = monthNum,
+                                monthName = monthName,
+                                lastModifiedMillis = pdf.lastModified(),
+                                sizeBytes = pdf.length()
+                            )
+                        )
+                    }
+            }
+        }
+        items.sortedWith(
+            compareByDescending<LitePdfReportItem> { it.year }
+                .thenByDescending { it.monthNumber }
+                .thenByDescending { it.lastModifiedMillis }
+        )
+    }
+
+    suspend fun deletePdfFile(file: File): Boolean = withContext(Dispatchers.IO) {
+        file.exists() && file.delete()
+    }
+
+    suspend fun copyPdfToUri(source: File, targetUri: Uri) = withContext(Dispatchers.IO) {
+        context.contentResolver.openOutputStream(targetUri)?.use { out ->
+            source.inputStream().use { input -> input.copyTo(out) }
+        } ?: throw IllegalStateException("Unable to save PDF to selected location.")
+    }
+}
