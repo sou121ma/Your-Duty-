@@ -483,7 +483,8 @@ fun WorkEntryDialog(
     existingEntries: List<LiteWorkEntryEntity>,
     editingEntry: LiteWorkEntryEntity?,
     onDismiss: () -> Unit,
-    onSave: (LiteWorkEntryEntity) -> Unit
+    onSave: (LiteWorkEntryEntity) -> Unit,
+    monthSelectorHeader: (@Composable () -> Unit)? = null
 ) {
     val isEditing = editingEntry != null
     val totalDays = remember(year, month) { LiteCalculations.daysInMonth(year, month) }
@@ -493,7 +494,7 @@ fun WorkEntryDialog(
             .groupingBy { it.dayOfMonth }
             .eachCount()
     }
-    val initialDay = remember(editingEntry, year, month, totalDays) {
+    val initialDay = remember(monthId, editingEntry, year, month, totalDays) {
         if (editingEntry != null) {
             editingEntry.dayOfMonth
         } else {
@@ -507,7 +508,7 @@ fun WorkEntryDialog(
         }
     }
 
-    var selectedDay by remember { mutableIntStateOf(initialDay) }
+    var selectedDay by remember(monthId, year, month, editingEntry) { mutableIntStateOf(initialDay) }
     var place by remember { mutableStateOf(editingEntry?.place ?: "") }
     var autoToto by remember { mutableStateOf(if ((editingEntry?.autoToto ?: 0.0) > 0.0) LiteCalculations.formatPlainNumber(editingEntry!!.autoToto) else "") }
     var metro by remember { mutableStateOf(if ((editingEntry?.metro ?: 0.0) > 0.0) LiteCalculations.formatPlainNumber(editingEntry!!.metro) else "") }
@@ -548,6 +549,7 @@ fun WorkEntryDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                monthSelectorHeader?.invoke()
                 Text("Select Date (Max 2 entries/date)", style = MaterialTheme.typography.labelMedium, color = GreenDark)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(7),

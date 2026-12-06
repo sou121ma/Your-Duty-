@@ -63,6 +63,24 @@ object LiteCalculations {
         return formatDate(y, m, d)
     }
 
+    fun formatTodayIso(): String {
+        val (y, m, d) = todayTriple()
+        return String.format(Locale.US, "%04d-%02d-%02d", y, m, d)
+    }
+
+    fun formatTimestampDisplay(millis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis }
+        return String.format(
+            Locale.US,
+            "%02d-%02d-%04d %02d:%02d",
+            cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE)
+        )
+    }
+
     fun formatCurrency(amount: Double): String {
         val isNegative = amount < -0.004
         val roundedCents = (abs(amount) * 100.0).roundToLong()

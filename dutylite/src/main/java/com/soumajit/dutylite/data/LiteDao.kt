@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -67,4 +68,26 @@ interface LiteDao {
 
     @Query("DELETE FROM lite_work_entries WHERE id = :entryId")
     suspend fun deleteEntryById(entryId: Long)
+
+    @Query("DELETE FROM lite_work_entries")
+    suspend fun deleteAllEntries()
+
+    @Query("DELETE FROM lite_months")
+    suspend fun deleteAllMonths()
+
+    @Transaction
+    suspend fun replaceAllDataForRestore(
+        profile: LiteProfileEntity,
+        monthsWithEntries: List<Pair<LiteMonthEntity, List<LiteWorkEntryEntity>>>
+    ) {
+        deleteAllEntries()
+        deleteAllMonths()
+        upsertProfile(profile.copy(id = 1))
+        monthsWithEntries.forEach { (month, entries) ->
+            val newMonthId = insertMonth(month.copy(id = 0L))
+            entries.forEach { entry ->
+                insertEntry(entry.copy(id = 0L, monthId = newMonthId))
+            }
+        }
+    }
 }

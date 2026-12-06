@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.soumajit.dutylite.data.LiteBackupPreview
 import com.soumajit.dutylite.data.LiteCreateMonthResult
 import com.soumajit.dutylite.data.LiteDatabase
 import com.soumajit.dutylite.data.LiteMonthEntity
@@ -64,6 +65,15 @@ class LiteViewModel(application: Application) : AndroidViewModel(application) {
     private val _generatedPdf = MutableStateFlow<File?>(null)
     val generatedPdf: StateFlow<File?> = _generatedPdf.asStateFlow()
 
+    private val _lastBackupDate = MutableStateFlow<String?>(repository.getLastBackupDate())
+    val lastBackupDate: StateFlow<String?> = _lastBackupDate.asStateFlow()
+
+    private val _pendingRestorePreview = MutableStateFlow<LiteBackupPreview?>(null)
+    val pendingRestorePreview: StateFlow<LiteBackupPreview?> = _pendingRestorePreview.asStateFlow()
+
+    private val _exportedBackupFile = MutableStateFlow<File?>(null)
+    val exportedBackupFile: StateFlow<File?> = _exportedBackupFile.asStateFlow()
+
     val uiState: StateFlow<LiteUiState> = combine(
         repository.profileFlow,
         repository.monthsFlow,
@@ -91,8 +101,20 @@ class LiteViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = null
     }
 
+    fun showMessage(text: String) {
+        _message.value = text
+    }
+
     fun dismissGeneratedPdf() {
         _generatedPdf.value = null
+    }
+
+    fun dismissRestorePreview() {
+        _pendingRestorePreview.value = null
+    }
+
+    fun dismissExportedBackup() {
+        _exportedBackupFile.value = null
     }
 
     fun refreshPdfs() {
@@ -189,6 +211,56 @@ class LiteViewModel(application: Application) : AndroidViewModel(application) {
                 _message.value = "PDF report deleted."
             } else {
                 _message.value = "Unable to delete PDF."
+            }
+        }
+    }
+
+    fun clearCache() {
+        viewModelScope.launch {
+            runCatching {
+                repository.clearTemporaryCache()
+                _message.value = "Cache cleared successfully!"
+            }.onFailure { err ->
+                _message.value = "Failed to clear cache: ${err.message ?: "Unknown error"}"
+            }
+        }
+    }
+
+    fun exportBackupToUri(targetUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val localFile = repository.exportBackupToUri(targetUri)
+                _lastBackupDate.value = repository.getLastBackupDate()
+                _exportedBackupFile.value = localFile
+                _message.value = "JSON backup saved successfully!"
+            }.onFailure { err ->
+                _message.value = "Backup failed: ${err.message ?: "Unknown error"}"
+            }
+        }
+    }
+
+    fun prepareBackupRestoreFromUri(sourceUri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                _pendingRestorePreview.value = repository.inspectBackupFromUri(sourceUri)
+            }.onFailure { err ->
+                _pendingRestorePreview.value = null
+                _message.value = err.message ?: "Invalid or corrupted backup file."
+            }
+        }
+    }
+
+    fun confirmBackupRestore() {
+        val preview = _pendingRestorePreview.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                repository.confirmRestoreBackup(preview.payload)
+                _pendingRestorePreview.value = null
+                refreshPdfs()
+                _message.value = "Backup restored successfully!"
+            }.onFailure { err ->
+                _pendingRestorePreview.value = null
+                _message.value = "Restore failed: ${err.message ?: "Invalid backup file"}"
             }
         }
     }

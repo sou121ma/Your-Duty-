@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
@@ -69,6 +70,7 @@ import com.example.R
 import com.example.data.entity.AppSettingsEntity
 import com.example.data.entity.MonthlyRecordEntity
 import com.example.domain.DutyCalculations
+import com.example.ui.components.ClearCacheConfirmationDialog
 import com.example.ui.components.FooterCredit
 import com.example.ui.components.HelpsMeSupportCard
 import com.example.ui.components.SocialMediaButtonsRow
@@ -94,11 +96,13 @@ private data class PendingWageUpdate(
 fun SettingsScreen(
     settings: AppSettingsEntity,
     monthlyRecords: List<MonthlyRecordEntity>,
+    lastBackupDate: String?,
     onUpdateSettings: (AppSettingsEntity, String) -> Unit,
     onUpdateDailyWageFutureOnly: (newRate: Double, docRate: Double, currencySymbol: String) -> Unit,
     onUpdateDailyWageForEntireMonth: (monthId: Long, newRate: Double, docRate: Double, currencySymbol: String) -> Unit,
     onExportBackupClick: () -> Unit,
     onRestoreBackupClick: () -> Unit,
+    onClearCacheClick: () -> Unit,
     contentPadding: PaddingValues
 ) {
     val context = LocalContext.current
@@ -109,7 +113,7 @@ fun SettingsScreen(
     var currencySymbol by remember { mutableStateOf(settings.currencySymbol.ifBlank { "₹" }) }
     var profileError by remember { mutableStateOf<String?>(null) }
     var rateError by remember { mutableStateOf<String?>(null) }
-    var showRestoreWarning by remember { mutableStateOf(false) }
+    var showClearCacheConfirm by remember { mutableStateOf(false) }
     var pendingWageUpdate by remember { mutableStateOf<PendingWageUpdate?>(null) }
 
     LaunchedEffect(settings) {
@@ -147,27 +151,12 @@ fun SettingsScreen(
         )
     }
 
-    if (showRestoreWarning) {
-        AlertDialog(
-            onDismissRequest = { showRestoreWarning = false },
-            title = { Text("Restore Backup?") },
-            text = {
-                Text(
-                    "Restoring a JSON backup will replace your current profile, settings, and monthly records with the data in the backup file."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showRestoreWarning = false
-                        onRestoreBackupClick()
-                    }
-                ) {
-                    Text("Choose Backup File")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreWarning = false }) { Text("Cancel") }
+    if (showClearCacheConfirm) {
+        ClearCacheConfirmationDialog(
+            onDismiss = { showClearCacheConfirm = false },
+            onConfirmClearCache = {
+                showClearCacheConfirm = false
+                onClearCacheClick()
             }
         )
     }
@@ -399,14 +388,14 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Data Backup & Restore Card
+        // 4. Backup & Restore Card
         item {
             SettingsSectionCard(
-                title = stringResource(R.string.settings_backup),
+                title = "Backup & Restore",
                 icon = Icons.Default.Backup
             ) {
                 Text(
-                    text = "All data is stored locally in Room Database and works completely offline. Export a JSON backup anytime to safeguard or transfer your records.",
+                    text = "Export all profile details, daily wages, monthly records, work entries, and financial details into a JSON backup file, or restore a previous Your Duty List backup.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MutedSlate
                 )
@@ -416,42 +405,74 @@ fun SettingsScreen(
                     color = SoftIceBlue,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val lastBackupLine = if (!lastBackupDate.isNullOrBlank()) {
+                        "\nLast Backup: $lastBackupDate"
+                    } else {
+                        "\nLast Backup: Not yet created"
+                    }
                     Text(
-                        text = "Folder: Your Duty List/Profile/Monthly Records/\nStored Months: ${monthlyRecords.size}",
+                        text = "Stored Months: ${monthlyRecords.size}$lastBackupLine",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = MonoFontFamily),
                         color = DeepNavyBlue,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                FilledTonalButton(
+                    onClick = onExportBackupClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_export_backup_button")
                 ) {
-                    FilledTonalButton(
-                        onClick = onExportBackupClick,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("settings_export_backup_button")
-                    ) {
-                        Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Backup")
-                    }
-                    OutlinedButton(
-                        onClick = { showRestoreWarning = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("settings_restore_backup_button")
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Restore")
-                    }
+                    Icon(Icons.Default.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Create JSON Backup")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onRestoreBackupClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_restore_backup_button")
+                ) {
+                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Restore from JSON Backup")
+                }
+            }
+        }
+
+        // 5. Storage & Clear Cache Card
+        item {
+            SettingsSectionCard(
+                title = "Storage & Cache",
+                icon = Icons.Default.CleaningServices
+            ) {
+                Text(
+                    text = "Remove temporary cached files to free up space without affecting your monthly duty records, profile, financial details, PDF reports, or JSON backups.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MutedSlate
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { showClearCacheConfirm = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("settings_clear_cache_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CleaningServices,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Clear Cache")
                 }
             }
         }

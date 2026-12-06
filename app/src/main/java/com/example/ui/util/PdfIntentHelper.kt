@@ -58,4 +58,28 @@ object PdfIntentHelper {
             Toast.makeText(context, "No compatible sharing app found.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    fun shareBackupJson(context: Context, file: File) {
+        if (!file.exists()) {
+            Toast.makeText(context, "Backup file not found.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Your Duty List Backup (${file.name})")
+            putExtra(Intent.EXTRA_TEXT, "Attached is my Your Duty List JSON backup file.")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(Intent.createChooser(shareIntent, "Share Backup via"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No compatible sharing app found.", Toast.LENGTH_SHORT).show()
+        }
+    }
 }

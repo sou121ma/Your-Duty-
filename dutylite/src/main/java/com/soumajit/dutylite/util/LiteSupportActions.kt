@@ -127,4 +127,26 @@ object LiteSupportActions {
             Toast.makeText(context, "Unable to share PDF.", Toast.LENGTH_SHORT).show()
         }
     }
+
+    fun shareBackupJson(context: Context, file: File) {
+        if (!file.exists()) {
+            Toast.makeText(context, "Backup file not found.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Duty Lite Backup (${file.name})")
+                putExtra(Intent.EXTRA_TEXT, "Attached is my Duty Lite JSON backup file.")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Backup via").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+            Toast.makeText(context, "Unable to share backup file.", Toast.LENGTH_SHORT).show()
+        }
+    }
 }

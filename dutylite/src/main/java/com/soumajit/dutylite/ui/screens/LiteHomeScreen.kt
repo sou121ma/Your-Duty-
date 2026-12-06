@@ -49,6 +49,7 @@ import com.soumajit.dutylite.ui.viewmodel.LiteUiState
 @Composable
 fun LiteHomeScreen(
     state: LiteUiState,
+    onAddWorkClick: () -> Unit,
     onAddNewMonthClick: () -> Unit,
     onViewMonthsClick: () -> Unit,
     contentPadding: PaddingValues
@@ -139,7 +140,7 @@ fun LiteHomeScreen(
             }
         }
 
-        // Two main buttons: Add New Month & View Monthly Records
+        // Main actions: + Add Work, Add New Month, View Monthly Records
         item {
             Column(
                 modifier = Modifier
@@ -148,8 +149,22 @@ fun LiteHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
+                    onClick = onAddWorkClick,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("lite_home_add_work")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("+ Add Work", fontWeight = FontWeight.Bold)
+                }
+
+                OutlinedButton(
                     onClick = onAddNewMonthClick,
                     shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, GreenPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -157,13 +172,13 @@ fun LiteHomeScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_add_new_month), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_add_new_month), fontWeight = FontWeight.SemiBold)
                 }
 
                 OutlinedButton(
                     onClick = onViewMonthsClick,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, GreenPrimary),
+                    border = BorderStroke(1.dp, SoftGreenBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)

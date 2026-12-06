@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.soumajit.dutylite.data.LiteBackupManager
 import com.soumajit.dutylite.data.LiteCreateMonthResult
 import com.soumajit.dutylite.data.LiteDatabase
 import com.soumajit.dutylite.data.LiteProfileEntity
@@ -173,5 +174,85 @@ class DutyLiteRobolectricTest {
         assertTrue(LiteSupportActions.copyUpiId(app))
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals("dvideo121@okhdfcbank", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    fun backupRestorePreservesRecordsCalculationsAndRejectsFullVersionOrCorruptedJson() = runTest {
+        repo.saveProfile("Soumajit Maity", "7585081578", 750.0)
+        val decId = (repo.createEmptyMonth(2026, 12) as LiteCreateMonthResult.Success).monthId
+        repo.saveWorkEntry(LiteWorkEntryEntity(monthId = decId, dayOfMonth = 5, place = "Kolkata", autoToto = 25.0))
+        repo.saveWorkEntry(LiteWorkEntryEntity(monthId = decId, dayOfMonth = 5, place = "Howrah", metro = 35.0))
+        repo.updateAdvance(decId, 500.0)
+
+        val json = LiteBackupManager.serializeBackup(
+            profile = repo.profileFlow.first(),
+            months = repo.monthsFlow.first(),
+            entries = repo.allEntriesFlow.first()
+        )
+        assertTrue(json.contains("\"application_id\": \"com.soumajit.dutylite\""))
+
+        val preview = LiteBackupManager.inspectBackup(json)
+        assertEquals("Duty Lite", preview.appName)
+        assertEquals(LiteBackupManager.LITE_APP_BACKUP_ID, preview.applicationId)
+        assertEquals(1, preview.monthCount)
+        assertEquals(2, preview.workEntryCount)
+
+        // Overwrite profile, then transactionally restore
+        repo.saveProfile("Other User", "1234567890", 500.0)
+        repo.confirmRestoreBackup(preview.payload)
+
+        val restoredProfile = repo.profileFlow.first()
+        assertEquals("Soumajit Maity", restoredProfile.fullName)
+        assertEquals(750.0, restoredProfile.dailyWage, 0.001)
+
+        val restoredMonths = repo.monthsFlow.first()
+        val restoredEntries = repo.allEntriesFlow.first()
+        assertEquals(1, restoredMonths.size)
+        assertEquals(2, restoredEntries.size)
+        val summary = LiteCalculations.calculateSummaries(restoredMonths, restoredEntries).first()
+        assertEquals(1500.0, summary.workingEarnings, 0.001)
+        assertEquals(60.0, summary.totalExpenses, 0.001)
+        assertEquals(500.0, summary.advanceReceived, 0.001)
+        assertEquals(1060.0, summary.totalOutstandingAmount, 0.001)
+
+        // Corrupted JSON must be rejected
+        val corruptErr = runCatching { LiteBackupManager.inspectBackup("corrupted{{{") }.exceptionOrNull()
+        assertTrue(corruptErr is IllegalArgumentException)
+
+        // Full Version ("Your Duty List") backup MUST be rejected by Duty Lite
+        val fullAppJson = """
+            {
+              "application_id": "com.soumajit.yourdutylist",
+              "app": "Your Duty List",
+              "backup_version": 4,
+              "settings": { "fullName": "Soumajit", "mobileNumber": "7585081578", "dailyWorkingRate": 700 },
+              "months": []
+            }
+        """.trimIndent()
+        val mismatchErr = runCatching { LiteBackupManager.inspectBackup(fullAppJson) }.exceptionOrNull()
+        assertTrue(mismatchErr is IllegalArgumentException)
+        assertTrue(mismatchErr!!.message!!.contains("Your Duty List", ignoreCase = true))
+    }
+
+    @Test
+    fun clearTemporaryCacheKeepsProfileRecordsPdfsAndBackupsSafe() = runTest {
+        repo.saveProfile("Soumajit Maity", "7585081578", 700.0)
+        val decId = (repo.createEmptyMonth(2026, 12) as LiteCreateMonthResult.Success).monthId
+        repo.saveWorkEntry(LiteWorkEntryEntity(monthId = decId, dayOfMonth = 6, place = "Kolkata", bus = 20.0))
+        val pdf = repo.generatePdfForMonth(decId)
+        val backup = File(repo.backupsRootDir(), "DutyLite_Backup_2026-12-06.json").apply { writeText("{}") }
+
+        val tempFile = File(app.cacheDir, "lite_temp.tmp").apply { writeText("temporary") }
+        assertTrue(tempFile.exists())
+
+        val cleared = repo.clearTemporaryCache()
+        assertTrue(cleared > 0L)
+        assertFalse(tempFile.exists())
+
+        assertTrue(pdf.exists())
+        assertTrue(backup.exists())
+        assertEquals("Soumajit Maity", repo.profileFlow.first().fullName)
+        assertEquals(1, repo.monthsFlow.first().size)
+        assertEquals(1, repo.observeEntriesForMonth(decId).first().size)
     }
 }

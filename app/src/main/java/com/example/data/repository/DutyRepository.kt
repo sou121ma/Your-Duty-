@@ -220,31 +220,82 @@ class DutyRepository(
         } ?: throw IllegalStateException("Unable to open destination file for saving.")
     }
 
+    private val prefs by lazy {
+        context.getSharedPreferences("your_duty_list_prefs", Context.MODE_PRIVATE)
+    }
+
+    fun getLastBackupDate(): String? = prefs.getString("last_backup_date", null)
+
+    private fun saveLastBackupDate(dateDisplay: String) {
+        prefs.edit().putString("last_backup_date", dateDisplay).apply()
+    }
+
+    /**
+     * Safely clears ONLY temporary application cache directories (cacheDir and externalCacheDir).
+     * Never deletes Room database files, user profile, monthly records, saved PDF reports,
+     * local JSON backups, or application settings.
+     */
+    suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
+        var bytesCleared = 0L
+        fun clearDirContents(dir: File?) {
+            if (dir == null || !dir.exists() || !dir.isDirectory) return
+            dir.listFiles()?.forEach { child ->
+                bytesCleared += deleteRecursivelyCountingBytes(child)
+            }
+        }
+        clearDirContents(context.cacheDir)
+        clearDirContents(context.externalCacheDir)
+        bytesCleared
+    }
+
+    private fun deleteRecursivelyCountingBytes(target: File): Long {
+        var cleared = 0L
+        if (target.isDirectory) {
+            target.listFiles()?.forEach { child ->
+                cleared += deleteRecursivelyCountingBytes(child)
+            }
+        } else {
+            cleared += target.length()
+        }
+        target.delete()
+        return cleared
+    }
+
     suspend fun exportBackupToUri(targetUri: Uri): File = withContext(Dispatchers.IO) {
         val json = buildBackupJson()
         val localFile = File(
             folderManager.backupsDirectory(),
-            "YourDutyList_Backup_${DutyCalculations.formatTodayDdMmYyyy()}.json"
+            "YourDutyList_Backup_${DutyCalculations.formatTodayIso()}.json"
         )
         localFile.writeText(json)
 
         context.contentResolver.openOutputStream(targetUri)?.use { out ->
             out.write(json.toByteArray(Charsets.UTF_8))
         } ?: throw IllegalStateException("Unable to write backup file.")
+
+        saveLastBackupDate(DutyCalculations.formatTimestampDisplay(System.currentTimeMillis()))
         localFile
     }
 
+    suspend fun inspectBackupFromUri(sourceUri: Uri): com.example.data.storage.BackupPreview =
+        withContext(Dispatchers.IO) {
+            val rawJson = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                input.bufferedReader(Charsets.UTF_8).readText()
+            } ?: throw IllegalStateException("Unable to read the selected backup file.")
+            BackupManager.inspectBackup(rawJson)
+        }
+
+    suspend fun confirmRestoreBackup(payload: com.example.data.storage.BackupPayload): Int =
+        withContext(Dispatchers.IO) {
+            dao.replaceAllDataForRestore(payload.settings, payload.monthsWithData)
+            val restoredMonths = dao.getAllMonthsOnce()
+            restoredMonths.forEach { m -> syncMonthSnapshot(m.id) }
+            restoredMonths.size
+        }
+
     suspend fun restoreBackupFromUri(sourceUri: Uri): Int = withContext(Dispatchers.IO) {
-        val rawJson = context.contentResolver.openInputStream(sourceUri)?.use { input ->
-            input.bufferedReader(Charsets.UTF_8).readText()
-        } ?: throw IllegalStateException("Unable to read the selected backup file.")
-
-        val payload = BackupManager.parseBackup(rawJson)
-        dao.replaceAllDataForRestore(payload.settings, payload.monthsWithData)
-
-        val restoredMonths = dao.getAllMonthsOnce()
-        restoredMonths.forEach { m -> syncMonthSnapshot(m.id) }
-        restoredMonths.size
+        val preview = inspectBackupFromUri(sourceUri)
+        confirmRestoreBackup(preview.payload)
     }
 
     suspend fun listSavedPdfs(): List<SavedPdfReport> = withContext(Dispatchers.IO) {

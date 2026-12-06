@@ -79,6 +79,16 @@ class DutyViewModel(application: Application) : AndroidViewModel(application) {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _lastBackupDate = MutableStateFlow<String?>(repository.getLastBackupDate())
+    val lastBackupDate: StateFlow<String?> = _lastBackupDate.asStateFlow()
+
+    private val _pendingRestorePreview = MutableStateFlow<com.example.data.storage.BackupPreview?>(null)
+    val pendingRestorePreview: StateFlow<com.example.data.storage.BackupPreview?> =
+        _pendingRestorePreview.asStateFlow()
+
+    private val _exportedBackupFile = MutableStateFlow<File?>(null)
+    val exportedBackupFile: StateFlow<File?> = _exportedBackupFile.asStateFlow()
+
     val uiState: StateFlow<DutyAppUiState> = combine(
         repository.settingsFlow,
         repository.monthsFlow,
@@ -114,8 +124,20 @@ class DutyViewModel(application: Application) : AndroidViewModel(application) {
         _statusMessage.value = null
     }
 
+    fun showMessage(message: String) {
+        _statusMessage.value = message
+    }
+
     fun dismissGeneratedPdfEvent() {
         _generatedPdfEvent.value = null
+    }
+
+    fun dismissRestorePreview() {
+        _pendingRestorePreview.value = null
+    }
+
+    fun dismissExportedBackup() {
+        _exportedBackupFile.value = null
     }
 
     fun refreshSavedPdfs() {
@@ -302,26 +324,58 @@ class DutyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearCache() {
+        viewModelScope.launch {
+            runCatching {
+                repository.clearTemporaryCache()
+                _statusMessage.value = "Cache cleared successfully!"
+            }.onFailure { err ->
+                _statusMessage.value = "Failed to clear cache: ${err.message ?: "Unknown error"}"
+            }
+        }
+    }
+
     fun exportBackupToUri(targetUri: Uri) {
         viewModelScope.launch {
             runCatching {
-                repository.exportBackupToUri(targetUri)
-                _statusMessage.value = "Backup exported successfully."
+                val localFile = repository.exportBackupToUri(targetUri)
+                _lastBackupDate.value = repository.getLastBackupDate()
+                _exportedBackupFile.value = localFile
+                _statusMessage.value = "JSON backup saved successfully!"
             }.onFailure { err ->
                 _statusMessage.value = "Backup failed: ${err.message ?: "Unknown error"}"
             }
         }
     }
 
-    fun restoreBackupFromUri(sourceUri: Uri) {
+    fun prepareBackupRestoreFromUri(sourceUri: Uri) {
         viewModelScope.launch {
             runCatching {
-                val restoredCount = repository.restoreBackupFromUri(sourceUri)
-                refreshSavedPdfs()
-                _statusMessage.value = "Backup restored ($restoredCount monthly records)."
+                val preview = repository.inspectBackupFromUri(sourceUri)
+                _pendingRestorePreview.value = preview
             }.onFailure { err ->
+                _pendingRestorePreview.value = null
+                _statusMessage.value = err.message ?: "Invalid or corrupted backup file."
+            }
+        }
+    }
+
+    fun confirmBackupRestore() {
+        val preview = _pendingRestorePreview.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                repository.confirmRestoreBackup(preview.payload)
+                _pendingRestorePreview.value = null
+                refreshSavedPdfs()
+                _statusMessage.value = "Backup restored successfully!"
+            }.onFailure { err ->
+                _pendingRestorePreview.value = null
                 _statusMessage.value = "Restore failed: ${err.message ?: "Invalid backup file"}"
             }
         }
+    }
+
+    fun restoreBackupFromUri(sourceUri: Uri) {
+        prepareBackupRestoreFromUri(sourceUri)
     }
 }

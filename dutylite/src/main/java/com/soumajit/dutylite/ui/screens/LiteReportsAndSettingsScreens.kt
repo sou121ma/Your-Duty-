@@ -11,19 +11,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,6 +50,7 @@ import com.soumajit.dutylite.data.LitePdfReportItem
 import com.soumajit.dutylite.data.LiteProfileEntity
 import com.soumajit.dutylite.domain.LiteCalculations
 import com.soumajit.dutylite.ui.components.ConfirmDeleteDialog
+import com.soumajit.dutylite.ui.components.LiteClearCacheDialog
 import com.soumajit.dutylite.ui.components.LiteFooter
 import com.soumajit.dutylite.ui.components.LiteHelpsMeCard
 import com.soumajit.dutylite.ui.components.sanitizeDecimal
@@ -48,6 +58,7 @@ import com.soumajit.dutylite.ui.theme.DangerContainer
 import com.soumajit.dutylite.ui.theme.DangerRed
 import com.soumajit.dutylite.ui.theme.GreenDark
 import com.soumajit.dutylite.ui.theme.GreenPrimary
+import com.soumajit.dutylite.ui.theme.GreenSoftContainer
 import com.soumajit.dutylite.ui.theme.MintBackground
 import com.soumajit.dutylite.ui.theme.PureWhite
 import com.soumajit.dutylite.ui.theme.SoftGreenBorder
@@ -192,18 +203,34 @@ fun LiteReportsScreen(
 @Composable
 fun LiteSettingsScreen(
     profile: LiteProfileEntity,
+    monthCount: Int,
+    lastBackupDate: String?,
     onSaveProfile: (String, String, Double) -> Unit,
+    onExportBackupClick: () -> Unit,
+    onRestoreBackupClick: () -> Unit,
+    onClearCacheClick: () -> Unit,
     contentPadding: PaddingValues
 ) {
     var name by remember { mutableStateOf(profile.fullName) }
     var mobile by remember { mutableStateOf(profile.mobileNumber) }
     var wage by remember { mutableStateOf(LiteCalculations.formatPlainNumber(profile.dailyWage)) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showClearCacheConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(profile) {
         name = profile.fullName
         mobile = profile.mobileNumber
         wage = LiteCalculations.formatPlainNumber(profile.dailyWage)
+    }
+
+    if (showClearCacheConfirm) {
+        LiteClearCacheDialog(
+            onDismiss = { showClearCacheConfirm = false },
+            onConfirm = {
+                showClearCacheConfirm = false
+                onClearCacheClick()
+            }
+        )
     }
 
     LazyColumn(
@@ -298,9 +325,113 @@ fun LiteSettingsScreen(
             }
         }
 
+        // Backup & Restore Card
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                border = BorderStroke(1.dp, SoftGreenBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Backup & Restore",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = GreenDark
+                    )
+                    Text(
+                        text = "Save all Duty Lite records, daily wages, and entries into a JSON backup file, or restore an existing Duty Lite backup.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = GreenSoftContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val lastBackupLine = if (!lastBackupDate.isNullOrBlank()) {
+                            "\nLast Backup: $lastBackupDate"
+                        } else {
+                            "\nLast Backup: Not yet created"
+                        }
+                        Text(
+                            text = "Stored Months: $monthCount$lastBackupLine",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            color = GreenDark,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onExportBackupClick,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("lite_settings_create_backup")
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Create JSON Backup", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreBackupClick,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, GreenPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("lite_settings_restore_backup")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Restore from JSON Backup", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // Clear Cache Card
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = PureWhite),
+                border = BorderStroke(1.dp, SoftGreenBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Clear Cache",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = GreenDark
+                    )
+                    Text(
+                        text = "Clear temporary files without affecting your profile, monthly records, financial details, PDF reports, or JSON backups.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted
+                    )
+                    OutlinedButton(
+                        onClick = { showClearCacheConfirm = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("lite_settings_clear_cache")
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Clear Cache", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
         item {
             LiteHelpsMeCard(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
         }
 

@@ -84,10 +84,11 @@ fun WorkEntryFormDialog(
     currencySymbol: String,
     onDismiss: () -> Unit,
     onSave: (DailyDutyEntity) -> Unit,
-    onRequestDelete: ((DailyDutyEntity) -> Unit)? = null
+    onRequestDelete: ((DailyDutyEntity) -> Unit)? = null,
+    monthSelectorHeader: (@Composable () -> Unit)? = null
 ) {
     val isEditing = existingEntry != null
-    val defaultDay = remember(year, month, totalDaysInMonth, existingEntry) {
+    val defaultDay = remember(monthId, year, month, totalDaysInMonth, existingEntry) {
         if (existingEntry != null) {
             existingEntry.dayOfMonth
         } else {
@@ -96,8 +97,10 @@ fun WorkEntryFormDialog(
         }
     }
 
-    var selectedDay by remember { mutableIntStateOf(defaultDay.coerceIn(1, totalDaysInMonth)) }
-    var showDayPicker by remember { mutableStateOf(false) }
+    var selectedDay by remember(monthId, year, month, existingEntry) {
+        mutableIntStateOf(defaultDay.coerceIn(1, totalDaysInMonth))
+    }
+    var showDayPicker by remember(monthId) { mutableStateOf(false) }
 
     var place by remember { mutableStateOf(existingEntry?.place ?: "") }
     var remarks by remember { mutableStateOf(existingEntry?.remarks ?: "") }
@@ -171,6 +174,8 @@ fun WorkEntryFormDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                monthSelectorHeader?.invoke()
+
                 // Daily Wage Banner
                 Surface(
                     shape = RoundedCornerShape(12.dp),

@@ -319,18 +319,100 @@ class DutyRepositoryRobolectricTest {
             duties = repository.allDutiesFlow.first(),
             documentWorks = emptyList()
         )
-        val parsed = BackupManager.parseBackup(json)
+        assertTrue(json.contains("\"application_id\": \"com.soumajit.yourdutylist\""))
+
+        val preview = BackupManager.inspectBackup(json)
+        assertEquals("Your Duty List", preview.appName)
+        assertEquals(BackupManager.FULL_APP_BACKUP_ID, preview.applicationId)
+        assertEquals(1, preview.monthCount)
+        assertEquals(3, preview.workEntryCount)
+
+        val parsed = preview.payload
         assertEquals(1, parsed.monthsWithData.size)
         val (_, parsedDuties, _) = parsed.monthsWithData.first()
         assertEquals(3, parsedDuties.size)
         assertEquals(listOf(5, 5, 8), parsedDuties.map { it.dayOfMonth })
         assertEquals(listOf("Kolkata", "Howrah", "Durgapur"), parsedDuties.map { it.place })
 
-        // Restore into Room and confirm no empty rows are created
-        db.dutyDao().replaceAllDataForRestore(parsed.settings, parsed.monthsWithData)
+        // Mutate DB then restore transactionally and verify calculations match
+        repository.saveUserProfile(fullName = "Temp User", mobileNumber = "1111111111", dailyWorkingRate = 500.0)
+        repository.confirmRestoreBackup(parsed)
+
+        val restoredSettings = repository.settingsFlow.first()
+        assertEquals("Soumajit Maity", restoredSettings.fullName)
+        assertEquals(700.0, restoredSettings.dailyWorkingRate, 0.001)
         val restoredMonths = repository.monthsFlow.first()
         assertEquals(1, restoredMonths.size)
         val restoredDuties = repository.observeDutiesForMonth(restoredMonths.first().id).first()
         assertEquals(3, restoredDuties.size)
+        val summary = DutyCalculations.calculateAllSummaries(
+            months = restoredMonths,
+            allDuties = restoredDuties,
+            allDocumentWorks = emptyList(),
+            settings = restoredSettings
+        ).first()
+        assertEquals(2100.0, summary.totalWorkingEarnings, 0.001)
+        assertEquals(145.0, summary.totalMonthlyExpenses, 0.001)
+        assertEquals(2245.0, summary.monthlyTotal, 0.001)
+    }
+
+    @Test
+    fun clearTemporaryCacheDeletesTempFilesWhilePreservingDbPdfsAndBackups() = runTest {
+        repository.saveUserProfile(fullName = "Soumajit Maity", mobileNumber = "7585081578", dailyWorkingRate = 700.0)
+        val decId = (repository.createMonth(2026, 12) as CreateMonthResult.Success).monthId
+        repository.saveWorkEntry(DailyDutyEntity(monthId = decId, dayOfMonth = 6, place = "Kolkata", busExpense = 25.0))
+        val pdfFile = repository.generatePdfForMonth(decId)
+        val backupFile = File(folderManager.backupsDirectory(), "YourDutyList_Backup_2026-12-06.json").apply {
+            writeText("{}")
+        }
+
+        val tempCacheFile = File(context.cacheDir, "temp_preview.tmp").apply { writeText("temp data") }
+        val tempNested = File(File(context.cacheDir, "images").apply { mkdirs() }, "thumb.cache").apply {
+            writeText("cached thumb")
+        }
+        assertTrue(tempCacheFile.exists())
+        assertTrue(tempNested.exists())
+
+        val cleared = repository.clearTemporaryCache()
+        assertTrue("Expected positive bytes cleared from cacheDir", cleared > 0L)
+        assertFalse(tempCacheFile.exists())
+        assertFalse(tempNested.exists())
+
+        // All user data MUST remain safe
+        assertTrue("PDF report must survive cache clear", pdfFile.exists())
+        assertTrue("JSON backup must survive cache clear", backupFile.exists())
+        assertEquals("Soumajit Maity", repository.settingsFlow.first().fullName)
+        assertEquals(1, repository.monthsFlow.first().size)
+        assertEquals(1, repository.observeDutiesForMonth(decId).first().size)
+    }
+
+    @Test
+    fun rejectsCorruptedJsonAndDutyLiteBackupsWithoutModifyingExistingData() = runTest {
+        repository.saveUserProfile(fullName = "Soumajit Maity", mobileNumber = "7585081578", dailyWorkingRate = 700.0)
+        val decId = (repository.createMonth(2026, 12) as CreateMonthResult.Success).monthId
+        repository.saveWorkEntry(DailyDutyEntity(monthId = decId, dayOfMonth = 5, place = "Kolkata"))
+
+        // 1. Corrupted JSON
+        val corruptedError = runCatching { BackupManager.inspectBackup("{ not valid json !!!") }.exceptionOrNull()
+        assertNotNull(corruptedError)
+        assertTrue(corruptedError is IllegalArgumentException)
+
+        // 2. Duty Lite backup MUST be rejected by Full Version
+        val dutyLiteJson = """
+            {
+              "application_id": "com.soumajit.dutylite",
+              "app": "Duty Lite",
+              "backup_version": 1,
+              "profile": { "fullName": "Soumajit", "mobileNumber": "7585081578", "dailyWage": 700 },
+              "months": []
+            }
+        """.trimIndent()
+        val mismatchError = runCatching { BackupManager.inspectBackup(dutyLiteJson) }.exceptionOrNull()
+        assertNotNull(mismatchError)
+        assertTrue(mismatchError!!.message!!.contains("Duty Lite", ignoreCase = true))
+
+        // Existing data remains completely untouched
+        assertEquals(1, repository.monthsFlow.first().size)
+        assertEquals(1, repository.observeDutiesForMonth(decId).first().size)
     }
 }

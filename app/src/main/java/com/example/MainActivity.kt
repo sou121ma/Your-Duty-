@@ -54,6 +54,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.domain.DutyCalculations
 import com.example.ui.components.AddNewMonthDialog
+import com.example.ui.components.BackupExportedShareDialog
+import com.example.ui.components.BackupRestorePreviewDialog
+import com.example.ui.components.HomeAddWorkDialog
 import com.example.ui.components.PdfExportResultDialog
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.MonthlyDutyListScreen
@@ -112,9 +115,13 @@ fun YourDutyListApp(
     val generatedPdfEvent by viewModel.generatedPdfEvent.collectAsStateWithLifecycle()
     val isGeneratingPdf by viewModel.isGeneratingPdf.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val lastBackupDate by viewModel.lastBackupDate.collectAsStateWithLifecycle()
+    val pendingRestorePreview by viewModel.pendingRestorePreview.collectAsStateWithLifecycle()
+    val exportedBackupFile by viewModel.exportedBackupFile.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddMonthDialog by remember { mutableStateOf(false) }
+    var showHomeAddWorkDialog by remember { mutableStateOf(false) }
     var pendingPdfFileToSave by remember { mutableStateOf<File?>(null) }
 
     val savePdfLauncher = rememberLauncherForActivityResult(
@@ -139,7 +146,7 @@ fun YourDutyListApp(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            viewModel.restoreBackupFromUri(uri)
+            viewModel.prepareBackupRestoreFromUri(uri)
         }
     }
 
@@ -235,6 +242,13 @@ fun YourDutyListApp(
             composable(ROUTE_HOME) {
                 DashboardScreen(
                     uiState = uiState,
+                    onAddWorkClick = {
+                        if (uiState.monthlySummaries.isEmpty()) {
+                            viewModel.showMessage("Please create a monthly record first before adding work.")
+                        } else {
+                            showHomeAddWorkDialog = true
+                        }
+                    },
                     onAddNewMonthClick = { showAddMonthDialog = true },
                     onOpenMonth = { monthId ->
                         navController.navigate("month_detail/$monthId")
@@ -276,6 +290,7 @@ fun YourDutyListApp(
                 SettingsScreen(
                     settings = uiState.settings,
                     monthlyRecords = uiState.monthlySummaries.map { it.month },
+                    lastBackupDate = lastBackupDate,
                     onUpdateSettings = { updated, msg -> viewModel.updateSettings(updated, msg) },
                     onUpdateDailyWageFutureOnly = { newRate, docRate, sym ->
                         viewModel.updateDailyWageFutureOnly(newRate, docRate, sym)
@@ -284,12 +299,13 @@ fun YourDutyListApp(
                         viewModel.updateDailyWageForEntireMonth(monthId, newRate, docRate, sym)
                     },
                     onExportBackupClick = {
-                        val fileName = "YourDutyList_Backup_${DutyCalculations.formatTodayDdMmYyyy()}.json"
+                        val fileName = "YourDutyList_Backup_${DutyCalculations.formatTodayIso()}.json"
                         exportBackupLauncher.launch(fileName)
                     },
                     onRestoreBackupClick = {
                         restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
+                    onClearCacheClick = { viewModel.clearCache() },
                     contentPadding = innerPadding
                 )
             }
@@ -326,6 +342,39 @@ fun YourDutyListApp(
                     navController.navigate("month_detail/$newMonthId")
                 }
             }
+        )
+    }
+
+    if (showHomeAddWorkDialog && uiState.monthlySummaries.isNotEmpty()) {
+        HomeAddWorkDialog(
+            summaries = uiState.monthlySummaries,
+            dutiesByMonth = uiState.allDutiesByMonth,
+            defaultDailyWage = uiState.settings.dailyWorkingRate,
+            currencySymbol = uiState.settings.currencySymbol.ifBlank { "₹" },
+            onDismiss = { showHomeAddWorkDialog = false },
+            onSave = { duty ->
+                viewModel.saveWorkEntry(duty) { result ->
+                    if (result == com.example.data.repository.SaveWorkResult.Success) {
+                        showHomeAddWorkDialog = false
+                    }
+                }
+            }
+        )
+    }
+
+    pendingRestorePreview?.let { preview ->
+        BackupRestorePreviewDialog(
+            preview = preview,
+            onDismiss = { viewModel.dismissRestorePreview() },
+            onConfirmRestore = { viewModel.confirmBackupRestore() }
+        )
+    }
+
+    exportedBackupFile?.let { backupFile ->
+        BackupExportedShareDialog(
+            backupFile = backupFile,
+            onDismiss = { viewModel.dismissExportedBackup() },
+            onShare = { PdfIntentHelper.shareBackupJson(context, backupFile) }
         )
     }
 

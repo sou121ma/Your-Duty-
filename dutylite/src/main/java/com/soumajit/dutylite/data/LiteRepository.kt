@@ -192,4 +192,84 @@ class LiteRepository(
             source.inputStream().use { input -> input.copyTo(out) }
         } ?: throw IllegalStateException("Unable to save PDF to selected location.")
     }
+
+    fun backupsRootDir(): File = File(File(context.filesDir, "Duty Lite"), "Backups").apply { mkdirs() }
+
+    private val prefs by lazy {
+        context.getSharedPreferences("duty_lite_prefs", Context.MODE_PRIVATE)
+    }
+
+    fun getLastBackupDate(): String? = prefs.getString("last_backup_date", null)
+
+    private fun saveLastBackupDate(dateDisplay: String) {
+        prefs.edit().putString("last_backup_date", dateDisplay).apply()
+    }
+
+    /**
+     * Safely clears ONLY temporary application cache directories (cacheDir and externalCacheDir).
+     * Never deletes Room database files, user profile, daily wage settings, monthly records,
+     * saved PDF reports, or JSON backups.
+     */
+    suspend fun clearTemporaryCache(): Long = withContext(Dispatchers.IO) {
+        var bytesCleared = 0L
+        fun clearDirContents(dir: File?) {
+            if (dir == null || !dir.exists() || !dir.isDirectory) return
+            dir.listFiles()?.forEach { child ->
+                bytesCleared += deleteRecursivelyCountingBytes(child)
+            }
+        }
+        clearDirContents(context.cacheDir)
+        clearDirContents(context.externalCacheDir)
+        bytesCleared
+    }
+
+    private fun deleteRecursivelyCountingBytes(target: File): Long {
+        var cleared = 0L
+        if (target.isDirectory) {
+            target.listFiles()?.forEach { child ->
+                cleared += deleteRecursivelyCountingBytes(child)
+            }
+        } else {
+            cleared += target.length()
+        }
+        target.delete()
+        return cleared
+    }
+
+    suspend fun exportBackupToUri(targetUri: Uri): File = withContext(Dispatchers.IO) {
+        val profile = dao.getProfileOnce() ?: LiteProfileEntity()
+        val months = dao.getAllMonthsOnce()
+        val entries = dao.getAllEntriesOnce()
+        val json = LiteBackupManager.serializeBackup(profile, months, entries)
+
+        val localFile = File(
+            backupsRootDir(),
+            "DutyLite_Backup_${LiteCalculations.formatTodayIso()}.json"
+        )
+        localFile.writeText(json)
+
+        context.contentResolver.openOutputStream(targetUri)?.use { out ->
+            out.write(json.toByteArray(Charsets.UTF_8))
+        } ?: throw IllegalStateException("Unable to write JSON backup file.")
+
+        saveLastBackupDate(LiteCalculations.formatTimestampDisplay(System.currentTimeMillis()))
+        localFile
+    }
+
+    suspend fun inspectBackupFromUri(sourceUri: Uri): LiteBackupPreview = withContext(Dispatchers.IO) {
+        val rawJson = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            input.bufferedReader(Charsets.UTF_8).readText()
+        } ?: throw IllegalStateException("Unable to read the selected backup file.")
+        LiteBackupManager.inspectBackup(rawJson)
+    }
+
+    suspend fun confirmRestoreBackup(payload: LiteBackupPayload): Int = withContext(Dispatchers.IO) {
+        dao.replaceAllDataForRestore(payload.profile, payload.monthsWithEntries)
+        dao.getAllMonthsOnce().size
+    }
+
+    suspend fun restoreBackupFromUri(sourceUri: Uri): Int = withContext(Dispatchers.IO) {
+        val preview = inspectBackupFromUri(sourceUri)
+        confirmRestoreBackup(preview.payload)
+    }
 }

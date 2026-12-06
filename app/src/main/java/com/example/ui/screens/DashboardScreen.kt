@@ -34,8 +34,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,6 +78,7 @@ import com.example.ui.viewmodel.DutyAppUiState
 @Composable
 fun DashboardScreen(
     uiState: DutyAppUiState,
+    onAddWorkClick: () -> Unit,
     onAddNewMonthClick: () -> Unit,
     onOpenMonth: (Long) -> Unit,
     onDeleteMonth: (MonthlyRecordEntity) -> Unit,
@@ -97,7 +98,6 @@ fun DashboardScreen(
     }
     val (todayYear, todayMonth, todayDay) = uiState.currentCalendarTriple
     val currentMonthName = DutyCalculations.monthName(todayMonth)
-    val currentDaysCount = DutyCalculations.daysInMonth(todayYear, todayMonth)
     val todayFormatted = DutyCalculations.formatDateDdMmYyyy(todayYear, todayMonth, todayDay)
     val sym = uiState.settings.currencySymbol.ifBlank { "₹" }
 
@@ -206,7 +206,7 @@ fun DashboardScreen(
             }
         }
 
-        // Dashboard 5 Summary Cards
+        // Dashboard Summary Cards (Current Month & Date are displayed in the header above)
         item {
             Column(
                 modifier = Modifier
@@ -214,91 +214,18 @@ fun DashboardScreen(
                     .padding(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Card 1: Current Month (Full-width Hero Card)
-                Card(
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, SoftBorderBlue),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("dashboard_card_current_month")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(SoftIceBlue),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = "Current Month",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.card_current_month),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MutedSlate
-                                )
-                                Text(
-                                    text = "$currentMonthName $todayYear",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = SoftIceBlue
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = currentDaysCount.toString(),
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = MonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "Days",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MutedSlate
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Row 1: Total Working Days & Current Daily Wages
+                // Row 1: Total Working Entries & Daily Wages
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     DashboardMetricCard(
                         title = stringResource(R.string.card_working_days),
-                        value = "$workingDays Days",
-                        subtitle = "of $currentDaysCount days",
+                        value = "$workingDays",
+                        subtitle = if (workingDays == 1) "Working entry logged" else "Working entries logged",
                         icon = Icons.Default.EventAvailable,
                         iconTint = RoyalBlue,
                         iconBg = SoftIceBlue,
-                        progress = if (currentDaysCount > 0) workingDays.toFloat() / currentDaysCount.toFloat() else 0f,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("dashboard_card_working_days")
@@ -422,9 +349,9 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(4.dp))
 
-                // Prominent "+ Add New Month" CTA Button
+                // Prominent "+ Add Work" Primary CTA Button
                 Button(
-                    onClick = onAddNewMonthClick,
+                    onClick = onAddWorkClick,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
@@ -434,13 +361,36 @@ fun DashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp)
-                        .testTag("dashboard_add_new_month_button")
+                        .testTag("dashboard_add_work_button")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.action_add_new_month),
+                        text = "+ Add Work",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                }
+
+                // "+ Add New Month" Secondary Action Button
+                OutlinedButton(
+                    onClick = onAddNewMonthClick,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("dashboard_add_new_month_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_add_new_month),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -549,7 +499,6 @@ private fun DashboardMetricCard(
     iconTint: Color,
     iconBg: Color,
     valueColor: Color = MaterialTheme.colorScheme.onSurface,
-    progress: Float? = null,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -597,18 +546,6 @@ private fun DashboardMetricCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (progress != null) {
-                Spacer(modifier = Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = RoyalBlue,
-                    trackColor = SoftIceBlue
-                )
-            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = subtitle,

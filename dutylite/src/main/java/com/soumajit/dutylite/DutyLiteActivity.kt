@@ -33,7 +33,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.soumajit.dutylite.domain.LiteCalculations
 import com.soumajit.dutylite.ui.components.AddMonthDialog
+import com.soumajit.dutylite.ui.components.LiteBackupReadyDialog
+import com.soumajit.dutylite.ui.components.LiteHomeAddWorkDialog
+import com.soumajit.dutylite.ui.components.LiteRestorePreviewDialog
 import com.soumajit.dutylite.ui.components.PdfReadyDialog
 import com.soumajit.dutylite.ui.screens.LiteHomeScreen
 import com.soumajit.dutylite.ui.screens.LiteMonthDetailScreen
@@ -69,11 +73,15 @@ private fun DutyLiteApp(viewModel: LiteViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val generatedPdf by viewModel.generatedPdf.collectAsStateWithLifecycle()
+    val lastBackupDate by viewModel.lastBackupDate.collectAsStateWithLifecycle()
+    val pendingRestorePreview by viewModel.pendingRestorePreview.collectAsStateWithLifecycle()
+    val exportedBackupFile by viewModel.exportedBackupFile.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var activeTab by remember { mutableStateOf(LiteTab.HOME) }
     var openMonthId by remember { mutableStateOf<Long?>(null) }
     var showAddMonthDialog by remember { mutableStateOf(false) }
+    var showHomeAddWorkDialog by remember { mutableStateOf(false) }
     var pendingSavePdf by remember { mutableStateOf<File?>(null) }
 
     val savePdfLauncher = rememberLauncherForActivityResult(
@@ -84,6 +92,22 @@ private fun DutyLiteApp(viewModel: LiteViewModel) {
             viewModel.savePdfToUri(src, uri)
         }
         pendingSavePdf = null
+    }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            viewModel.exportBackupToUri(uri)
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.prepareBackupRestoreFromUri(uri)
+        }
     }
 
     LaunchedEffect(message) {
@@ -104,6 +128,35 @@ private fun DutyLiteApp(viewModel: LiteViewModel) {
                     openMonthId = newId
                 }
             }
+        )
+    }
+
+    if (showHomeAddWorkDialog && state.summaries.isNotEmpty()) {
+        LiteHomeAddWorkDialog(
+            summaries = state.summaries,
+            entries = state.entries,
+            onDismiss = { showHomeAddWorkDialog = false },
+            onSave = { entry ->
+                viewModel.saveWorkEntry(entry) {
+                    showHomeAddWorkDialog = false
+                }
+            }
+        )
+    }
+
+    pendingRestorePreview?.let { preview ->
+        LiteRestorePreviewDialog(
+            preview = preview,
+            onDismiss = { viewModel.dismissRestorePreview() },
+            onConfirmRestore = { viewModel.confirmBackupRestore() }
+        )
+    }
+
+    exportedBackupFile?.let { backupFile ->
+        LiteBackupReadyDialog(
+            backupFile = backupFile,
+            onDismiss = { viewModel.dismissExportedBackup() },
+            onShare = { LiteSupportActions.shareBackupJson(context, backupFile) }
         )
     }
 
@@ -189,6 +242,13 @@ private fun DutyLiteApp(viewModel: LiteViewModel) {
                 when (activeTab) {
                     LiteTab.HOME -> LiteHomeScreen(
                         state = state,
+                        onAddWorkClick = {
+                            if (state.summaries.isEmpty()) {
+                                viewModel.showMessage("Please create a monthly record first before adding work.")
+                            } else {
+                                showHomeAddWorkDialog = true
+                            }
+                        },
                         onAddNewMonthClick = { showAddMonthDialog = true },
                         onViewMonthsClick = { activeTab = LiteTab.MONTHS },
                         contentPadding = innerPadding
@@ -213,7 +273,16 @@ private fun DutyLiteApp(viewModel: LiteViewModel) {
                     )
                     LiteTab.SETTINGS -> LiteSettingsScreen(
                         profile = state.profile,
+                        monthCount = state.summaries.size,
+                        lastBackupDate = lastBackupDate,
                         onSaveProfile = { n, m, w -> viewModel.saveProfile(n, m, w, "Settings updated.") },
+                        onExportBackupClick = {
+                            exportBackupLauncher.launch("DutyLite_Backup_${LiteCalculations.formatTodayIso()}.json")
+                        },
+                        onRestoreBackupClick = {
+                            restoreBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onClearCacheClick = { viewModel.clearCache() },
                         contentPadding = innerPadding
                     )
                 }
