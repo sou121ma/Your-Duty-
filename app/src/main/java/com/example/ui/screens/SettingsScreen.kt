@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +70,8 @@ import com.example.data.entity.AppSettingsEntity
 import com.example.data.entity.MonthlyRecordEntity
 import com.example.domain.DutyCalculations
 import com.example.ui.components.FooterCredit
+import com.example.ui.components.HelpsMeSupportCard
+import com.example.ui.components.SocialMediaButtonsRow
 import com.example.ui.components.sanitizeDecimalInput
 import com.example.ui.theme.CrimsonDue
 import com.example.ui.theme.DeepNavyBlue
@@ -78,6 +81,7 @@ import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.SoftBorderBlue
 import com.example.ui.theme.SoftIceBlue
 import com.example.ui.theme.VibrantSkyBlue
+import com.example.util.DeveloperSupportActions
 import kotlin.math.abs
 
 private data class PendingWageUpdate(
@@ -97,6 +101,7 @@ fun SettingsScreen(
     onRestoreBackupClick: () -> Unit,
     contentPadding: PaddingValues
 ) {
+    val context = LocalContext.current
     var fullName by remember { mutableStateOf(settings.fullName) }
     var mobileNumber by remember { mutableStateOf(settings.mobileNumber) }
     var dailyRateText by remember { mutableStateOf(DutyCalculations.formatPlainAmount(settings.dailyWorkingRate)) }
@@ -451,7 +456,14 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Application Information Card
+        // 5. Dedicated "Helps Me ❤️" Support Section
+        item {
+            HelpsMeSupportCard(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
+
+        // 6. Application Information (About) Card with Developer Social Media Links
         item {
             SettingsSectionCard(
                 title = stringResource(R.string.settings_about),
@@ -462,7 +474,23 @@ fun SettingsScreen(
                 InfoKeyValueRow("Storage Engine", "Room SQLite (100% Offline)")
                 InfoKeyValueRow("Date Format", "DD-MM-YYYY")
                 InfoKeyValueRow("PDF Format", "A4 Multi-Page Report")
-                InfoKeyValueRow("Credit", stringResource(R.string.footer_credit))
+                InfoKeyValueRow("Developer", DeveloperSupportActions.DEVELOPER_NAME)
+                InfoKeyValueRow("Mobile", DeveloperSupportActions.DEVELOPER_MOBILE)
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = SoftBorderBlue.copy(alpha = 0.7f))
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Connect with Developer",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = DeepNavyBlue
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                SocialMediaButtonsRow(
+                    compact = false,
+                    onPlatformClick = { platform ->
+                        DeveloperSupportActions.openSocialLink(context, platform)
+                    }
+                )
             }
         }
 

@@ -58,14 +58,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.domain.DutyCalculations
 import com.example.domain.MonthlyFinancialSummary
 import com.example.ui.theme.CrimsonDue
@@ -79,29 +74,14 @@ import com.example.ui.theme.SubtleSlate
 import com.example.ui.viewmodel.GeneratedPdfEvent
 
 @Composable
-fun FooterCredit(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        HorizontalDivider(
-            modifier = Modifier.width(64.dp),
-            thickness = 1.dp,
-            color = SoftBorderBlue
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.footer_credit),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontStyle = FontStyle.Italic,
-                letterSpacing = 0.4.sp
-            ),
-            color = SubtleSlate,
-            textAlign = TextAlign.Center
-        )
-    }
+fun FooterCredit(
+    modifier: Modifier = Modifier,
+    showHelpsMeTrigger: Boolean = true
+) {
+    DeveloperFooter(
+        modifier = modifier,
+        showHelpsMeTrigger = showHelpsMeTrigger
+    )
 }
 
 @Composable

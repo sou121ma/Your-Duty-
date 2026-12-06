@@ -44,4 +44,18 @@
     <string name="settings_pdf">PDF Export Settings</string>
     <string name="settings_backup">Data Backup &amp; Restore</string>
     <string name="settings_about">Application Information</string>
+
+    <!-- Developer Social & Support -->
+    <string name="developer_mobile_label">Mobile: 7585081578</string>
+    <string name="social_whatsapp">WhatsApp</string>
+    <string name="social_facebook">Facebook</string>
+    <string name="social_instagram">Instagram</string>
+    <string name="support_section_title">Helps Me ❤️</string>
+    <string name="support_section_subtitle">Support the Developer</string>
+    <string name="support_pay_5">Pay ₹5</string>
+    <string name="support_pay_10">Pay ₹10</string>
+    <string name="support_copy_upi">Copy UPI ID</string>
+    <string name="support_copied">Copied</string>
+    <string name="support_optional_note">Contribution is completely optional. Thank you for supporting the developer!</string>
+    <string name="support_message">Thank you for using Your Duty List!\n\nI developed this application to make daily duty management and expense tracking easier.\n\nIf this application is useful to you, you can support my small contribution with just ₹5 to ₹10.\n\nYour small support motivates me to improve this application and add more useful features.\n\nThank you for your love and support!\n\n– Soumajit Maity</string>
 </resources>
